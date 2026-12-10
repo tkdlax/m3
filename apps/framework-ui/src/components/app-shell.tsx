@@ -9,17 +9,19 @@ import {
   CheckSquare,
   Cable,
   LayoutDashboard,
+  ListChecks,
   Menu,
   PauseCircle,
   ShieldAlert,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
-import { account } from "@/lib/mock-data";
+import type { PortfolioSnapshot } from "@/lib/agent/types";
 
 const nav = [
+  { href: "/setup", label: "Setup", icon: ListChecks },
   { href: "/", label: "Overview", icon: LayoutDashboard },
   { href: "/positions", label: "Positions", icon: Briefcase },
   { href: "/playbooks", label: "Playbooks", icon: BookOpen },
@@ -97,15 +99,37 @@ function BrandMark() {
 }
 
 function StatusBanner() {
+  const [portfolio, setPortfolio] = useState<PortfolioSnapshot | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/broker/status", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { portfolio?: PortfolioSnapshot } | null) => {
+        if (!cancelled && data?.portfolio) setPortfolio(data.portfolio);
+      })
+      .catch(() => {
+        /* banner stays on defaults */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const brokerEnv = portfolio?.brokerEnv ?? "PAPER";
+  const mode = portfolio?.mode ?? "paper_dry_run";
+  const playbookId = portfolio?.activePlaybookId;
+  const playbookName = portfolio?.activePlaybookName ?? "none active";
+  const source = portfolio?.source ?? "mock";
+
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-white/8 bg-black/25 px-4 py-2.5 text-xs sm:px-6">
       <span className="inline-flex items-center gap-1.5 font-mono text-[var(--pb-accent)]">
         <span className="size-1.5 rounded-full bg-[var(--pb-accent)] animate-pulse" />
-        {account.brokerEnv}
+        {brokerEnv}
       </span>
       <span className="text-[var(--pb-muted)]">
-        Mode{" "}
-        <span className="font-mono text-[var(--pb-ink)]">{account.mode}</span>
+        Mode <span className="font-mono text-[var(--pb-ink)]">{mode}</span>
       </span>
       <span className="inline-flex items-center gap-1 text-[var(--pb-warn)]">
         <PauseCircle className="size-3.5" />
@@ -113,12 +137,23 @@ function StatusBanner() {
       </span>
       <span className="text-[var(--pb-muted)]">
         Playbook{" "}
-        <Link
-          href={`/playbooks/${account.activePlaybookId}`}
-          className="font-mono text-[var(--pb-ink)] underline-offset-2 hover:underline"
-        >
-          {account.activePlaybookName}
-        </Link>
+        {playbookId ? (
+          <Link
+            href={`/playbooks/${playbookId}`}
+            className="font-mono text-[var(--pb-ink)] underline-offset-2 hover:underline"
+          >
+            {playbookName}
+          </Link>
+        ) : (
+          <span className="font-mono text-[var(--pb-ink)]">{playbookName}</span>
+        )}
+      </span>
+      <span
+        className={
+          source === "live" ? "text-[var(--pb-ok)]" : "text-[var(--pb-muted)]"
+        }
+      >
+        {source === "live" ? "live" : "sample"}
       </span>
       <div className="ml-auto">
         <Button
@@ -170,9 +205,9 @@ export function AppShell({
             <NavLinks />
           </div>
           <div className="border-t border-white/8 p-4 text-xs text-[var(--pb-muted)]">
-            <p className="font-medium text-[var(--pb-ink)]">Sample data</p>
+            <p className="font-medium text-[var(--pb-ink)]">Paper only</p>
             <p className="mt-1 leading-relaxed">
-              Wireframe skeleton · paper only · no live orders
+              Setup flow · agent adapter · no browser Alpaca writes
             </p>
             {viewer ? <div className="mt-3">{viewer}</div> : null}
           </div>
