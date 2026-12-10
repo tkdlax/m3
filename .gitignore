@@ -42,3 +42,10 @@ config/strategy.yaml
 
 # Docker
 *.log
+
+# Framework UI (Next.js)
+apps/framework-ui/node_modules/
+apps/framework-ui/.next/
+apps/framework-ui/out/
+apps/framework-ui/.env*
+!apps/framework-ui/.env.example
