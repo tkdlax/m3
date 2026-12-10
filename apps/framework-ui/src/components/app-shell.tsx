@@ -135,7 +135,13 @@ function StatusBanner() {
   );
 }
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+export function AppShell({
+  children,
+  viewer,
+}: {
+  children: React.ReactNode;
+  viewer?: React.ReactNode;
+}) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -168,6 +174,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <p className="mt-1 leading-relaxed">
               Wireframe skeleton · paper only · no live orders
             </p>
+            {viewer ? <div className="mt-3">{viewer}</div> : null}
           </div>
         </aside>
 
