@@ -64,6 +64,18 @@ Details: [docs/OPERATIONS.md](docs/OPERATIONS.md). Spec: [docs/PROJECT_SPEC.md](
 - Kill switch: `TRADING_PAUSED` / `ops emergency-stop` (invalid values = paused).
 - Exact Alpaca paper URL only (`paper-api.alpaca.markets`).
 
+## Framework UI (Playbook wireframe)
+
+Operator / investment-framework shell lives in [`apps/framework-ui`](apps/framework-ui). Brand: **Playbook**. Paper-only sample data; import YAML playbooks into `apps/framework-ui/data/playbooks/`.
+
+```bash
+cd apps/framework-ui
+npm install
+npm run dev   # http://127.0.0.1:4317
+```
+
+Details: [`apps/framework-ui/README.md`](apps/framework-ui/README.md). TrueNAS Compose for the UI is out of scope for v0.
+
 ## CLI
 
 | Command | Behavior |
