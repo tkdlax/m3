@@ -191,6 +191,45 @@ def _refuse_unpause_or_auto(body: Mapping[str, Any]) -> None:
         )
 
 
+def packs_active(*, config: ApiConfig) -> dict[str, Any]:
+    """Return last UI pack activation from pack state file (no secrets)."""
+    path = config.pack_state_path
+    if not path.is_file():
+        return {
+            "ok": True,
+            "active": False,
+            "pack_id": None,
+            "cash_budget_usd": None,
+            "activated_at": None,
+            "mode": "paper_dry_run",
+            "trading_paused": True,
+        }
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ApiServiceError(f"pack state unreadable: {exc}", status=500) from exc
+    if not isinstance(raw, dict):
+        raise ApiServiceError("pack state must be a JSON object", status=500)
+    pack_id = str(raw.get("pack_id") or "").strip() or None
+    budget_raw = raw.get("cash_budget_usd")
+    budget: float | None
+    try:
+        budget = float(budget_raw) if budget_raw is not None else None
+    except (TypeError, ValueError):
+        budget = None
+    return {
+        "ok": True,
+        "active": bool(pack_id and budget is not None and budget > 0),
+        "pack_id": pack_id,
+        "cash_budget_usd": budget,
+        "activated_at": raw.get("activated_at"),
+        "mode": raw.get("mode") or "paper_dry_run",
+        "auto_paper_orders_enabled": False,
+        "trading_paused": True,
+        "state_path": str(path),
+    }
+
+
 def packs_activate(body: Mapping[str, Any], *, config: ApiConfig) -> dict[str, Any]:
     """Record playbook activation + sleeve budget under /data (fail-closed).
 

@@ -17,6 +17,7 @@ from dividend_agent.http_api.service import (
     ApiServiceError,
     integrations_alpaca,
     packs_activate,
+    packs_active,
 )
 from dividend_agent.storage.db import open_migrated
 
@@ -98,6 +99,27 @@ def test_packs_activate_writes_state(api_env: ApiConfig) -> None:
     state = json.loads(api_env.pack_state_path.read_text(encoding="utf-8"))
     assert state["pack_id"] == "dividend-covered-call"
     assert state["cash_budget_usd"] == 10000
+
+
+def test_packs_active_empty_then_after_activate(api_env: ApiConfig) -> None:
+    empty = packs_active(config=api_env)
+    assert empty["active"] is False
+    assert empty["pack_id"] is None
+
+    packs_activate(
+        {
+            "pack_id": "dividend-covered-call",
+            "cash_budget_usd": 100000,
+            "mode": "paper_dry_run",
+        },
+        config=api_env,
+    )
+    active = packs_active(config=api_env)
+    assert active["active"] is True
+    assert active["pack_id"] == "dividend-covered-call"
+    assert active["cash_budget_usd"] == 100000
+    assert active["trading_paused"] is True
+    assert active["auto_paper_orders_enabled"] is False
 
 
 @pytest.fixture()
@@ -186,6 +208,31 @@ def test_non_loopback_requires_token() -> None:
     cfg = ApiConfig(host="0.0.0.0", port=8787, auth_token="")
     with pytest.raises(SystemExit, match="AGENT_API_TOKEN"):
         cfg.assert_bind_allowed()
+
+
+def test_http_packs_active_after_activate(live_server: str) -> None:
+    with httpx.Client(timeout=5.0) as client:
+        empty = client.get(f"{live_server}/packs/active")
+        assert empty.status_code == 200
+        assert empty.json()["active"] is False
+
+        activated = client.post(
+            f"{live_server}/packs/activate",
+            json={
+                "pack_id": "dividend-covered-call",
+                "cash_budget_usd": 100000,
+                "mode": "paper_dry_run",
+            },
+        )
+        assert activated.status_code == 200
+        assert activated.json()["ok"] is True
+
+        active = client.get(f"{live_server}/packs/active")
+        assert active.status_code == 200
+        body = active.json()
+        assert body["active"] is True
+        assert body["pack_id"] == "dividend-covered-call"
+        assert body["cash_budget_usd"] == 100000
 
 
 def test_cross_site_post_refused(live_server: str) -> None:

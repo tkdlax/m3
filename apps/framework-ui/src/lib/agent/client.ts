@@ -520,10 +520,36 @@ export async function listJobStatuses(): Promise<{
   };
 }
 
+/** Re-hydrate local session from agent pack state (survives UI restarts). */
+async function hydrateSessionFromAgent(): Promise<void> {
+  if (!isAgentApiConfigured()) return;
+  const live = await agentFetch<{
+    active?: boolean;
+    pack_id?: string | null;
+    cash_budget_usd?: number | null;
+  }>("/packs/active");
+  if (!live.ok || !live.data.active || !live.data.pack_id) return;
+  const budget = asNumber(live.data.cash_budget_usd);
+  if (budget == null || budget <= 0) return;
+  const session = getOnboardingSession();
+  if (
+    session.activePlaybookId === live.data.pack_id &&
+    session.cashBudgetUsd === budget
+  ) {
+    return;
+  }
+  setActivePlaybook({
+    id: live.data.pack_id,
+    name: session.activePlaybookName ?? live.data.pack_id,
+    cashBudgetUsd: budget,
+  });
+}
+
 export async function getOnboardingState(): Promise<OnboardingState> {
   const [alpaca, portfolio] = await Promise.all([
     getAlpacaStatus(),
     getPortfolio(),
+    hydrateSessionFromAgent(),
   ]);
   const session = getOnboardingSession();
   const source =
@@ -531,9 +557,16 @@ export async function getOnboardingState(): Promise<OnboardingState> {
 
   const connectDone =
     alpaca.configured && alpaca.keyPresent && alpaca.secretPresent;
+  // Live cash/equity from the agent counts even when verify_paper is "unknown".
   const portfolioDone =
-    portfolio.verifyPaper === "ok" || portfolio.source === "mock";
-  const activateDone = Boolean(session.activePlaybookId && session.cashBudgetUsd);
+    portfolio.verifyPaper === "ok" ||
+    portfolio.source === "mock" ||
+    (portfolio.source === "live" && Number.isFinite(portfolio.cash));
+  const activateDone = Boolean(
+    session.activePlaybookId &&
+      session.cashBudgetUsd != null &&
+      session.cashBudgetUsd > 0,
+  );
   const dryRunDone = Boolean(session.lastDryRun?.ok);
 
   const notes: string[] = [];
@@ -561,7 +594,8 @@ export async function getOnboardingState(): Promise<OnboardingState> {
         : portfolioDone
           ? "done"
           : "pending",
-      activatePlaybook: !portfolioDone
+      // Unlock activate once Alpaca is connected — do not gate on verify_paper.
+      activatePlaybook: !connectDone
         ? "blocked"
         : activateDone
           ? "done"
