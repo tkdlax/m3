@@ -10,43 +10,49 @@ export async function POST(
   const blocked = assertSameOriginMutation(request);
   if (blocked) return blocked;
 
-  const { id } = await context.params;
-  const playbook = await getPlaybook(id);
-  if (!playbook) {
-    return Response.json({ error: "Playbook not found." }, { status: 404 });
-  }
-
-  let body: { cashBudgetUsd?: number } = {};
   try {
-    if (request.headers.get("content-length") !== "0") {
-      body = (await request.json()) as { cashBudgetUsd?: number };
+    const { id } = await context.params;
+    const playbook = await getPlaybook(id);
+    if (!playbook) {
+      return Response.json({ error: "Playbook not found." }, { status: 404 });
     }
-  } catch {
-    return Response.json({ error: "Expected JSON body." }, { status: 400 });
+
+    let body: { cashBudgetUsd?: number } = {};
+    try {
+      if (request.headers.get("content-length") !== "0") {
+        body = (await request.json()) as { cashBudgetUsd?: number };
+      }
+    } catch {
+      return Response.json({ error: "Expected JSON body." }, { status: 400 });
+    }
+
+    const budget =
+      typeof body.cashBudgetUsd === "number"
+        ? body.cashBudgetUsd
+        : MOCK_TARGET_BUDGET_USD;
+
+    const local = await activatePlaybook(id, budget);
+    if (!local.ok) {
+      return Response.json({ error: local.error }, { status: 400 });
+    }
+
+    const result = await activatePlaybookBudget({
+      playbookId: id,
+      playbookName: playbook.name,
+      budgetUsd: budget,
+    });
+
+    if (!result.ok) {
+      return Response.json({ error: result.message, result }, { status: 400 });
+    }
+
+    return Response.json({
+      playbook: local.playbook,
+      activation: result,
+    });
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : "Activate failed unexpectedly.";
+    return Response.json({ error: message }, { status: 500 });
   }
-
-  const budget =
-    typeof body.cashBudgetUsd === "number"
-      ? body.cashBudgetUsd
-      : MOCK_TARGET_BUDGET_USD;
-
-  const local = await activatePlaybook(id, budget);
-  if (!local.ok) {
-    return Response.json({ error: local.error }, { status: 400 });
-  }
-
-  const result = await activatePlaybookBudget({
-    playbookId: id,
-    playbookName: playbook.name,
-    budgetUsd: budget,
-  });
-
-  if (!result.ok) {
-    return Response.json({ error: result.message, result }, { status: 400 });
-  }
-
-  return Response.json({
-    playbook: local.playbook,
-    activation: result,
-  });
 }

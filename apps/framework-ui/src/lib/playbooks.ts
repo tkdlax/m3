@@ -1,4 +1,5 @@
 import { promises as fs } from "fs";
+import os from "os";
 import path from "path";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 
@@ -19,7 +20,16 @@ export type PlaybookDetail = PlaybookMeta & {
   parsed: Record<string, unknown>;
 };
 
-const DATA_DIR = path.join(process.cwd(), "data", "playbooks");
+/** Bundled seed YAMLs shipped with the app (may be read-only on host). */
+const SEED_DIR = path.join(process.cwd(), "data", "playbooks");
+
+/**
+ * Writable runtime store. Cursor-hosted images often make cwd read-only;
+ * activate/import must write under tmp (ephemeral across restarts).
+ */
+const DATA_DIR =
+  process.env.PLAYBOOK_DATA_DIR?.trim() ||
+  path.join(os.tmpdir(), "playbook-framework", "playbooks");
 
 /** Max YAML body size for import (bytes). */
 export const MAX_PLAYBOOK_YAML_BYTES = 256 * 1024;
@@ -88,6 +98,19 @@ function readMeta(
 
 export async function ensurePlaybooksDir(): Promise<void> {
   await fs.mkdir(DATA_DIR, { recursive: true });
+  const existing = await fs.readdir(DATA_DIR);
+  if (existing.some((f) => /\.ya?ml$/i.test(f))) return;
+  try {
+    const seeds = await fs.readdir(SEED_DIR);
+    for (const filename of seeds.filter((f) => /\.ya?ml$/i.test(f))) {
+      await fs.copyFile(
+        path.join(SEED_DIR, filename),
+        path.join(DATA_DIR, filename),
+      );
+    }
+  } catch {
+    // Seed dir missing in odd layouts — Setup will show empty until import.
+  }
 }
 
 export async function listPlaybooks(): Promise<PlaybookMeta[]> {
