@@ -21,7 +21,7 @@ From a fresh clone on TrueNAS SCALE Compose: configure paper credentials, run re
 Until these are explicit in private `strategy.yaml` / ops notes, keep `paper_dry_run` + `TRADING_PAUSED=true`:
 
 1. **Liquidity / premium:** min net call premium, max bid/ask spread %, min open interest, quote freshness (maps to null execution fields + strategy knobs).
-2. **Sizing:** max issuer allocation (`max_position_pct`), max order notionals, min cash reserve, diversification rules.
+2. **Sizing:** effective max position = `max(equity * max_position_pct, min_position_notional_usd)` (Jake paper: 10% / $5k floor); optional tighter `max_new_stock_order_notional_usd`; min cash reserve; diversification.
 3. **Stock buys:** fully automatic vs approval-gated; issuer qualification thresholds.
 4. **Thesis breaks:** dividend cut / delayed filings / deterioration → sell, hold, or halt calls.
 5. **Ex-dividend:** always skip spanning calls (current default `avoid_overlap`) vs approval-based spanning.
@@ -33,6 +33,6 @@ Until these are explicit in private `strategy.yaml` / ops notes, keep `paper_dry
 11. **Paper trial success:** observation period and exit criteria before any future live discussion.
 
 Numeric auto-submit blockers that must be non-null in config:  
-`max_position_pct`, `max_portfolio_order_notional_usd`, `min_cash_reserve_usd`, `min_option_bid_usd_per_share`, `max_option_bid_ask_spread_pct`, `min_option_open_interest`, `max_new_stock_order_notional_usd`.
+`max_position_pct`, `min_position_notional_usd`, `max_portfolio_order_notional_usd`, `min_cash_reserve_usd`, `min_option_bid_usd_per_share`, `max_option_bid_ask_spread_pct`, `min_option_open_interest`.
 
 **Still out of v1:** live trading, unauthenticated approval UI, TrueNAS CORE Docker assumptions.

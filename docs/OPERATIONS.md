@@ -34,7 +34,12 @@ No source-code edits required — only private config + env:
 Paper secrets (`ALPACA_PAPER_*`) must live in `.env` only; do not export empty `ALPACA_*` in the shell.
 
 **§21 numeric fields that must be non-null before auto-submit:**  
-`max_position_pct`, `max_portfolio_order_notional_usd`, `min_cash_reserve_usd`, `min_option_bid_usd_per_share`, `max_option_bid_ask_spread_pct`, `min_option_open_interest`, `max_new_stock_order_notional_usd`.
+`max_position_pct`, `min_position_notional_usd`, `max_portfolio_order_notional_usd`, `min_cash_reserve_usd`, `min_option_bid_usd_per_share`, `max_option_bid_ask_spread_pct`, `min_option_open_interest`.
+
+**Position sizing formula:** `effective_max = max(portfolio_equity * max_position_pct, min_position_notional_usd)`.  
+Jake paper defaults: `0.10` / `$5000`. Optional `max_new_stock_order_notional_usd` may tighten order size further; when null, orders follow remaining room under `effective_max`.
+
+Use `config/strategy.host.paper.yaml` as the TrueNAS host-strategy template (concrete non-null guardrails for MCP criteria). Keep `TRADING_PAUSED=true` until explicitly unpaused.
 
 Additional policy decisions in PROJECT_SPEC §21 (premium floors, ex-div spanning, AI provider, etc.) should be written into STRATEGY/DECISION_POLICY before relying on unattended submits.
 

@@ -157,6 +157,37 @@ def proposal_instructions() -> dict[str, Any]:
     }
 
 
+def _position_sizing_criteria(cfg: AppConfig) -> dict[str, Any]:
+    """Expose Jake §21 effective position formula for MCP / Claude teaching."""
+    exec_cfg = cfg.execution
+    pct = exec_cfg.max_position_pct
+    floor = exec_cfg.min_position_notional_usd
+    examples: dict[str, float | None] = {}
+    sample_equities = (
+        ("equity_100000", 100_000),
+        ("equity_40000", 40_000),
+        ("equity_30000", 30_000),
+    )
+    for label, equity in sample_equities:
+        if pct is None or floor is None:
+            examples[label] = None
+        else:
+            examples[label] = float(max(equity * pct, floor))
+    return {
+        "formula": "max(portfolio_equity * max_position_pct, min_position_notional_usd)",
+        "max_position_pct": pct,
+        "min_position_notional_usd": floor,
+        "max_new_stock_order_notional_usd": exec_cfg.max_new_stock_order_notional_usd,
+        "stock_order_notional_policy": (
+            "Capped by remaining room under the effective max position notional. "
+            "Optional max_new_stock_order_notional_usd tightens further when set; "
+            "it is not the primary limiter."
+        ),
+        "examples_usd": examples,
+        "null_execution_guardrails_for_auto_submit": list(cfg.execution.unresolved_guardrails),
+    }
+
+
 def _criteria_from_config(cfg: AppConfig, *, playbook_id: str, source: str) -> dict[str, Any]:
     strategy = cfg.strategy.model_dump(mode="json")
     execution = cfg.execution.model_dump(mode="json")
@@ -167,6 +198,7 @@ def _criteria_from_config(cfg: AppConfig, *, playbook_id: str, source: str) -> d
         "broker": cfg.broker.model_dump(mode="json"),
         "strategy": strategy,
         "execution": execution,
+        "position_sizing": _position_sizing_criteria(cfg),
         "hard_blocks": [
             "naked_calls",
             "strike_below_wac",

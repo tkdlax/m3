@@ -35,12 +35,15 @@ execution:
   require_fresh_quote_seconds: 60
   require_idempotency_key: true
   # These MUST be decided before auto trading; null means fail closed.
+  # Effective max position = max(equity * max_position_pct, min_position_notional_usd).
   max_position_pct: null
+  min_position_notional_usd: null
   max_portfolio_order_notional_usd: null
   min_cash_reserve_usd: null
   min_option_bid_usd_per_share: null
   max_option_bid_ask_spread_pct: null
   min_option_open_interest: null
+  # Optional tighter order ceiling; when null, stock orders follow the effective position cap.
   max_new_stock_order_notional_usd: null
 research:
   sec_user_agent: ${SEC_USER_AGENT}

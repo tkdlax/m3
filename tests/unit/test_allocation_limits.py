@@ -1,4 +1,4 @@
-"""Numeric §21 limit enforcement (boundary + over-limit)."""
+"""Numeric §21 limit enforcement (boundary + over-limit + position floor)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,10 @@ from dividend_agent.config import AppConfig
 from dividend_agent.domain.models import TradeIntent
 from dividend_agent.execution.guardrails import numeric_limit_violations
 from dividend_agent.execution.order_manager import make_auto_config
-from dividend_agent.strategy.allocation import evaluate_allocation_limits
+from dividend_agent.strategy.allocation import (
+    effective_max_position_notional,
+    evaluate_allocation_limits,
+)
 
 
 def _account(*, cash: str = "10000", equity: str = "100000") -> AccountSnapshot:
@@ -55,6 +58,30 @@ def _stock_buy(*, qty: str = "10", limit: str = "40") -> TradeIntent:
     )
 
 
+def test_effective_max_position_notional_formula() -> None:
+    assert effective_max_position_notional(
+        portfolio_equity=100_000, max_position_pct=0.10, min_position_notional_usd=5000
+    ) == Decimal("10000")
+    assert effective_max_position_notional(
+        portfolio_equity=40_000, max_position_pct=0.10, min_position_notional_usd=5000
+    ) == Decimal("5000")
+    assert effective_max_position_notional(
+        portfolio_equity=30_000, max_position_pct=0.10, min_position_notional_usd=5000
+    ) == Decimal("5000")
+    assert (
+        effective_max_position_notional(
+            portfolio_equity=100_000, max_position_pct=0.10, min_position_notional_usd=None
+        )
+        is None
+    )
+    assert (
+        effective_max_position_notional(
+            portfolio_equity=100_000, max_position_pct=None, min_position_notional_usd=5000
+        )
+        is None
+    )
+
+
 def test_option_notional_boundary_and_over() -> None:
     cfg = make_auto_config(AppConfig())
     # max_portfolio_order_notional_usd = 5000; 1*100*0.55 = 55 OK
@@ -72,33 +99,50 @@ def test_option_notional_boundary_and_over() -> None:
     assert any(r.startswith("order_notional_exceeded") for r in bad)
 
 
-def test_stock_notional_and_cash_reserve() -> None:
+def test_stock_notional_uses_effective_position_cap() -> None:
     cfg = make_auto_config(AppConfig())
-    # max_new_stock_order_notional_usd=2500; 10*40=400 OK; cash 10000-400 >= 1000
+    # equity 100k → effective cap 10k; 10*40=400 OK
     ok = evaluate_allocation_limits(
         config=cfg, intent=_stock_buy(), account=_account(), positions=[]
     )
     assert ok == []
+    # 300*40=12000 > 10000 effective
     over = evaluate_allocation_limits(
         config=cfg,
-        intent=_stock_buy(qty="100", limit="40"),  # 4000 > 2500
+        intent=_stock_buy(qty="300", limit="40"),
         account=_account(),
         positions=[],
     )
     assert any(r.startswith("stock_order_notional_exceeded") for r in over)
+    assert any(r.startswith("issuer_allocation_exceeded") for r in over)
+
+    # equity 40k → floor $5k; 120*40=4800 OK; 130*40=5200 over
+    ok_floor = evaluate_allocation_limits(
+        config=cfg,
+        intent=_stock_buy(qty="120", limit="40"),
+        account=_account(equity="40000", cash="20000"),
+        positions=[],
+    )
+    assert ok_floor == []
+    over_floor = evaluate_allocation_limits(
+        config=cfg,
+        intent=_stock_buy(qty="130", limit="40"),
+        account=_account(equity="40000", cash="20000"),
+        positions=[],
+    )
+    assert any(r.startswith("stock_order_notional_exceeded") for r in over_floor)
 
     cash_breach = evaluate_allocation_limits(
         config=cfg,
-        intent=_stock_buy(qty="50", limit="40"),  # notional 2000 OK vs 2500; cash 1500-2000
+        intent=_stock_buy(qty="50", limit="40"),  # notional 2000; cash 1500-2000
         account=_account(cash="1500"),
         positions=[],
     )
-    # 50*40=2000 <= 2500, cash remaining -500 < 1000
     assert any(r.startswith("cash_reserve_breach") for r in cash_breach)
 
 
-def test_issuer_allocation_over_limit() -> None:
-    cfg = make_auto_config(AppConfig())  # max_position_pct=0.1
+def test_issuer_allocation_over_effective_cap() -> None:
+    cfg = make_auto_config(AppConfig())  # 10% / $5k floor → $10k on $100k
     positions = [
         PositionSnapshot(
             symbol="GIS",
@@ -108,7 +152,7 @@ def test_issuer_allocation_over_limit() -> None:
             side="long",
         )
     ]
-    # 50000/100000 = 0.5 > 0.1
+    # 50000 > 10000 effective
     bad = numeric_limit_violations(
         config=cfg,
         intent=_call_intent(),
@@ -116,3 +160,14 @@ def test_issuer_allocation_over_limit() -> None:
         positions=positions,
     )
     assert any(r.startswith("issuer_allocation_exceeded") for r in bad)
+
+
+def test_missing_position_floor_fails_closed_for_auto_submit() -> None:
+    cfg = make_auto_config(AppConfig())
+    cfg = cfg.model_copy(
+        update={
+            "execution": cfg.execution.model_copy(update={"min_position_notional_usd": None}),
+        }
+    )
+    assert "min_position_notional_usd" in cfg.execution.unresolved_guardrails
+    assert any("min_position_notional_usd" in b for b in cfg.auto_submit_blockers())

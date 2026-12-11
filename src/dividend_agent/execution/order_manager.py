@@ -649,12 +649,14 @@ def make_auto_config(base: AppConfig) -> AppConfig:
                 update={
                     "auto_paper_orders_enabled": True,
                     "max_position_pct": 0.1,
+                    "min_position_notional_usd": 5000.0,
                     "max_portfolio_order_notional_usd": 5000.0,
                     "min_cash_reserve_usd": 1000.0,
                     "min_option_bid_usd_per_share": 0.05,
                     "max_option_bid_ask_spread_pct": 0.5,
                     "min_option_open_interest": 10,
-                    "max_new_stock_order_notional_usd": 2500.0,
+                    # Stock order notional follows effective position floor; no hard $2.5k choke.
+                    "max_new_stock_order_notional_usd": None,
                 }
             ),
         }

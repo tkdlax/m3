@@ -47,7 +47,9 @@ Until resolved, the system may research, screen, recommend, simulate, and report
 10. Approval/alert delivery, authentication, destinations.
 11. Definition of a successful paper trial and observation period before any future live consideration.
 
-Mapped null YAML keys today: `execution.max_position_pct`, `max_portfolio_order_notional_usd`, `min_cash_reserve_usd`, `min_option_bid_usd_per_share`, `max_option_bid_ask_spread_pct`, `min_option_open_interest`, `max_new_stock_order_notional_usd`.
+Mapped null YAML keys that block auto-submit: `execution.max_position_pct`, `min_position_notional_usd`, `max_portfolio_order_notional_usd`, `min_cash_reserve_usd`, `min_option_bid_usd_per_share`, `max_option_bid_ask_spread_pct`, `min_option_open_interest`.
+
+Optional (not an auto-submit blocker when null): `max_new_stock_order_notional_usd` — when null, stock order notional is capped solely by remaining room under the effective position formula.
 
 ### Numeric limit semantics (Milestone A gateway)
 
@@ -56,8 +58,10 @@ Once non-null, the gateway enforces:
 | Field | Semantics |
 |---|---|
 | `max_portfolio_order_notional_usd` | Covered-call **premium** notional = contracts × deliverable × limit |
-| `max_new_stock_order_notional_usd` | Stock buy/sell notional = qty × limit |
-| `max_position_pct` | Issuer equity market value / account equity (calls blocked if already over) |
+| `max_position_pct` + `min_position_notional_usd` | **Effective max position notional** = `max(portfolio_equity * max_position_pct, min_position_notional_usd)`. Stock buys must keep issuer MV (existing + incremental) ≤ this cap. Stock order notional uses remaining room under that cap. |
+| `max_new_stock_order_notional_usd` | Optional additional tighter stock-order ceiling (not the primary limiter) |
 | `min_cash_reserve_usd` | Cash remaining after stock buys must stay ≥ reserve |
+
+Jake paper defaults: `max_position_pct: 0.10`, `min_position_notional_usd: 5000` → $10k on $100k equity; $5k floor on $40k / $30k.
 
 Still unresolved until operator chooses values: worthwhile premium floors, diversification beyond issuer %, automatic stock-buy authority, etc.
