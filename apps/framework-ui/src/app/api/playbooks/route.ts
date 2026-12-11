@@ -1,6 +1,11 @@
 import { NextRequest } from "next/server";
 import { assertSameOriginMutation } from "@/lib/csrf";
-import { importPlaybookYaml, listPlaybooks } from "@/lib/playbooks";
+import {
+  MAX_PLAYBOOK_YAML_BYTES,
+  assertPlaybookYamlSize,
+  importPlaybookYaml,
+  listPlaybooks,
+} from "@/lib/playbooks";
 
 export async function GET() {
   const playbooks = await listPlaybooks();
@@ -10,6 +15,18 @@ export async function GET() {
 export async function POST(request: NextRequest) {
   const blocked = assertSameOriginMutation(request);
   if (blocked) return blocked;
+
+  const contentLength = request.headers.get("content-length");
+  if (contentLength) {
+    const n = Number(contentLength);
+    // JSON envelope overhead; hard-cap request before buffering huge bodies.
+    if (Number.isFinite(n) && n > MAX_PLAYBOOK_YAML_BYTES + 64 * 1024) {
+      return Response.json(
+        { error: `Request body too large (max ~${MAX_PLAYBOOK_YAML_BYTES / 1024} KiB YAML).` },
+        { status: 413 },
+      );
+    }
+  }
 
   let body: { yaml?: string; name?: string; id?: string };
   try {
@@ -24,6 +41,11 @@ export async function POST(request: NextRequest) {
 
   if (!body.yaml || typeof body.yaml !== "string") {
     return Response.json({ error: "yaml string is required." }, { status: 400 });
+  }
+
+  const size = assertPlaybookYamlSize(body.yaml);
+  if (!size.ok) {
+    return Response.json({ error: size.error }, { status: 413 });
   }
 
   const result = await importPlaybookYaml(body.yaml, {

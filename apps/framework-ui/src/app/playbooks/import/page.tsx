@@ -38,6 +38,10 @@ export default function ImportPlaybookPage() {
 
   function onFile(file: File | null) {
     if (!file) return;
+    if (file.size > 256 * 1024) {
+      setError("YAML file exceeds 256 KiB limit.");
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       setYaml(String(reader.result ?? ""));

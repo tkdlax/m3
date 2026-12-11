@@ -21,6 +21,9 @@ export type PlaybookDetail = PlaybookMeta & {
 
 const DATA_DIR = path.join(process.cwd(), "data", "playbooks");
 
+/** Max YAML body size for import (bytes). */
+export const MAX_PLAYBOOK_YAML_BYTES = 256 * 1024;
+
 function slugify(input: string): string {
   return input
     .toLowerCase()
@@ -159,10 +162,26 @@ export function validatePlaybookYaml(raw: string): {
   return { ok: true, parsed };
 }
 
+export function assertPlaybookYamlSize(
+  raw: string,
+): { ok: true } | { ok: false; error: string } {
+  const bytes = Buffer.byteLength(raw, "utf8");
+  if (bytes > MAX_PLAYBOOK_YAML_BYTES) {
+    return {
+      ok: false,
+      error: `YAML exceeds ${MAX_PLAYBOOK_YAML_BYTES / 1024} KiB limit (${bytes} bytes).`,
+    };
+  }
+  return { ok: true };
+}
+
 export async function importPlaybookYaml(
   raw: string,
   options?: { name?: string; id?: string },
 ): Promise<ImportResult> {
+  const size = assertPlaybookYamlSize(raw);
+  if (!size.ok) return size;
+
   const validated = validatePlaybookYaml(raw);
   if (!validated.ok) return validated;
 
@@ -208,4 +227,55 @@ export async function importPlaybookYaml(
     ok: true,
     playbook: readMeta(filename, parsed, yamlOut, stat.mtime),
   };
+}
+
+export type ActivateResult =
+  | { ok: true; playbook: PlaybookMeta }
+  | { ok: false; error: string };
+
+/** Mark one playbook active, demote others, set sleeve cash budget. */
+export async function activatePlaybook(
+  id: string,
+  cashBudgetUsd: number,
+): Promise<ActivateResult> {
+  if (!Number.isFinite(cashBudgetUsd) || cashBudgetUsd <= 0) {
+    return { ok: false, error: "cashBudgetUsd must be a positive number." };
+  }
+
+  const target = await getPlaybook(id);
+  if (!target) return { ok: false, error: "Playbook not found." };
+
+  const all = await listPlaybooks();
+  for (const meta of all) {
+    const full = path.join(DATA_DIR, meta.filename);
+    const raw = await fs.readFile(full, "utf8");
+    const parsed = asRecord(parseYaml(raw));
+    const playbook = asRecord(parsed.playbook);
+    const sleeve = asRecord(parsed.sleeve);
+    const isTarget = meta.id === id;
+    parsed.playbook = {
+      ...playbook,
+      status: isTarget ? "active" : meta.status === "archived" ? "archived" : "draft",
+    };
+    if (isTarget) {
+      parsed.sleeve = {
+        ...sleeve,
+        cash_budget_usd: cashBudgetUsd,
+      };
+      if (typeof parsed.mode !== "string") {
+        parsed.mode = "paper_dry_run";
+      }
+      const execution = asRecord(parsed.execution);
+      parsed.execution = {
+        ...execution,
+        auto_paper_orders_enabled: false,
+      };
+    }
+    const yamlOut = stringifyYaml(parsed, { lineWidth: 100 });
+    await fs.writeFile(full, yamlOut, "utf8");
+  }
+
+  const updated = await getPlaybook(id);
+  if (!updated) return { ok: false, error: "Playbook missing after activate." };
+  return { ok: true, playbook: updated };
 }

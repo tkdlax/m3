@@ -53,3 +53,6 @@ notifications:
   channel: file
 storage:
   sqlite_path: /data/agent.sqlite3
+sleeve:
+  # Assigned from Setup → Activate (from Alpaca paper cash; not a funding API)
+  cash_budget_usd: null
