@@ -14,9 +14,12 @@ import type {
   ActivatePlaybookResult,
   AlpacaIntegrationStatus,
   DryRunResult,
+  LiveApproval,
+  LiveJobRow,
   OnboardingState,
   PortfolioSnapshot,
 } from "./types";
+import { approvals as mockApprovals, jobs as mockJobs } from "@/lib/mock-data";
 
 const DEFAULT_JOBS = ["startup", "trading_day"] as const;
 
@@ -410,6 +413,111 @@ export async function getOnboardingState(): Promise<OnboardingState> {
     source,
     notes,
   };
+}
+
+export async function listApprovals(filter: {
+  status?: string;
+} = {}): Promise<{ rows: LiveApproval[]; source: "live" | "mock" }> {
+  const status = filter.status ?? "pending";
+  const q = status === "all" ? "all" : status;
+  const live = await agentFetch<
+    Array<{
+      id?: string;
+      approval_id?: string;
+      type?: string;
+      symbol?: string | null;
+      expires?: string | null;
+      expires_at?: string | null;
+      playbook_id?: string;
+      reason?: string;
+      status?: string;
+      hard_block?: string;
+    }>
+  >(`/approvals?status=${encodeURIComponent(q)}`);
+
+  if (!live.ok) {
+    const rows = mockApprovals
+      .filter((a) => (status === "all" ? true : a.status === status))
+      .map((a) => ({ ...a, source: "mock" as const }));
+    return { rows, source: "mock" };
+  }
+
+  const rows: LiveApproval[] = live.data.map((a) => ({
+    id: String(a.id ?? a.approval_id ?? ""),
+    type: String(a.type ?? "exception"),
+    symbol: String(a.symbol ?? "—"),
+    expires: String(a.expires ?? a.expires_at ?? "—"),
+    playbookId: String(a.playbook_id ?? "host-strategy"),
+    reason: String(a.reason ?? ""),
+    status: String(a.status ?? "pending"),
+    hardBlock: a.hard_block === "fail" ? "fail" : "pass",
+    source: "live",
+  }));
+  return { rows, source: "live" };
+}
+
+export async function decideApproval(
+  id: string,
+  decision: "approved" | "rejected",
+): Promise<{ ok: boolean; error?: string; source: "live" | "mock" }> {
+  const path =
+    decision === "approved"
+      ? `/approvals/${encodeURIComponent(id)}/approve`
+      : `/approvals/${encodeURIComponent(id)}/reject`;
+  const live = await agentFetch<Record<string, unknown>>(path, {
+    method: "POST",
+    body: "{}",
+  });
+  if (!live.ok) {
+    return { ok: false, error: live.error, source: "mock" };
+  }
+  return { ok: true, source: "live" };
+}
+
+export async function listJobs(): Promise<{
+  rows: LiveJobRow[];
+  source: "live" | "mock";
+  tradingPaused: boolean;
+}> {
+  const live = await agentFetch<{
+    jobs?: Array<{
+      id?: string;
+      name?: string;
+      lastPeriodKey?: string;
+      status?: string;
+      duration?: string | null;
+    }>;
+    trading_paused?: boolean;
+  }>("/jobs/status");
+
+  if (!live.ok) {
+    return {
+      rows: mockJobs.map((j) => ({ ...j, source: "mock" as const })),
+      source: "mock",
+      tradingPaused: true,
+    };
+  }
+
+  const rows: LiveJobRow[] = (live.data.jobs ?? []).map((j) => ({
+    id: String(j.id ?? j.name ?? "job"),
+    name: String(j.name ?? j.id ?? "job"),
+    lastPeriodKey: String(j.lastPeriodKey ?? "—"),
+    status: String(j.status ?? "idle"),
+    duration: j.duration ?? null,
+    source: "live",
+  }));
+  return {
+    rows,
+    source: "live",
+    tradingPaused: live.data.trading_paused !== false,
+  };
+}
+
+export async function runJobsLive(input: {
+  jobs: string[];
+  force?: boolean;
+}): Promise<DryRunResult> {
+  return startSupervisedDryRun({ jobs: input.jobs });
 }
 
 export { MOCK_TARGET_BUDGET_USD };

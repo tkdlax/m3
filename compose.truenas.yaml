@@ -20,3 +20,16 @@ services:
         source: ${TRUENAS_CONFIG_PATH:-/mnt/RJMSA_Nas/dividend-agent/config/strategy.yaml}
         target: /config/strategy.yaml
         read_only: true
+  # Shared ledger/config when compose.api.yaml is also layered.
+  api:
+    volumes:
+      - type: bind
+        source: ${TRUENAS_DATA_PATH:-/mnt/RJMSA_Nas/dividend-agent/data}
+        target: /data
+      - type: bind
+        source: ${TRUENAS_REPORTS_PATH:-/mnt/RJMSA_Nas/dividend-agent/reports}
+        target: /reports
+      - type: bind
+        source: ${TRUENAS_CONFIG_PATH:-/mnt/RJMSA_Nas/dividend-agent/config/strategy.yaml}
+        target: /config/strategy.yaml
+        read_only: true

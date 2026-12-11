@@ -8,6 +8,7 @@
 | `src/dividend_agent/mcp_server/` | Chat MCP control plane (CLI wrappers only) |
 | `src/dividend_agent/proposals/` | External LLM proposal schema + gateway ingest |
 | `src/dividend_agent/playbooks/` | Playbook criteria served via MCP/CLI |
+| `src/dividend_agent/http_api/` | Thin HTTP control plane for Playbook UI |
 | `config/` | Example strategy / logging YAML |
 | `docs/` | Strategy, architecture, ops, MCP, proposal path |
 | `tests/` | unit / integration / contract / scenarios |

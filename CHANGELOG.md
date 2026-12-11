@@ -6,6 +6,10 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- P2 HTTP control plane (`dividend-agent-api`, `compose.api.yaml` on `127.0.0.1:8787`):
+  integrations/alpaca, broker verify/status, packs/activate, jobs/run+status,
+  live approvals approve/reject without submit; Playbook UI Approvals/Jobs wired
+  through `AGENT_API_URL` with sample fallback.
 - P1 external LLM proposal path: typed `ExternalProposal` → `proposals ingest` /
   MCP `proposals_submit` into `OrderManager` (always force dry-run); MCP
   `playbook_list` / `playbook_get_criteria` serve criteria + how-to-propose;

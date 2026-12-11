@@ -1,0 +1,18 @@
+# HTTP control-plane image for Playbook UI (AGENT_API_URL → :8787).
+# Shares volumes/env with the agent container so ledger + approvals are live.
+# Bind loopback only — see compose.api.yaml.
+ARG IMAGE_TAG=0.1.0
+FROM dividend-agent:${IMAGE_TAG}
+
+USER root
+
+COPY --from=ghcr.io/astral-sh/uv:0.6.14 /uv /usr/local/bin/uv
+RUN uv pip install --python /opt/venv/bin/python --no-cache \
+      "starlette>=0.37" "uvicorn>=0.30"
+
+ENV AGENT_API_HOST=127.0.0.1 \
+    AGENT_API_PORT=8787 \
+    PATH="/opt/venv/bin:$PATH"
+
+USER 10001:10001
+ENTRYPOINT ["dividend-agent-api"]

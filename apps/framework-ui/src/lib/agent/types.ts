@@ -74,3 +74,24 @@ export type OnboardingState = {
   source: DataSource;
   notes: string[];
 };
+
+export type LiveApproval = {
+  id: string;
+  type: string;
+  symbol: string;
+  expires: string;
+  playbookId: string;
+  reason: string;
+  status: "pending" | "approved" | "rejected" | string;
+  hardBlock: "pass" | "fail";
+  source: DataSource;
+};
+
+export type LiveJobRow = {
+  id: string;
+  name: string;
+  lastPeriodKey: string;
+  status: "ok" | "failed" | "skipped_paused" | "idle" | string;
+  duration: string | null;
+  source: DataSource;
+};

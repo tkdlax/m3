@@ -27,10 +27,15 @@ dev = [
 mcp = [
     "mcp>=1.12,<2",
 ]
+http = [
+    "starlette>=0.37",
+    "uvicorn>=0.30",
+]
 
 [project.scripts]
 dividend-agent = "dividend_agent.cli:app"
 dividend-agent-mcp = "dividend_agent.mcp_server.__main__:main"
+dividend-agent-api = "dividend_agent.http_api.__main__:main"
 
 [build-system]
 requires = ["hatchling"]

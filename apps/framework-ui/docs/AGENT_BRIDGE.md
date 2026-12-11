@@ -31,11 +31,11 @@ When unset or unreachable, the UI uses the **sample adapter** (labeled in the ba
 ## TrueNAS deploy path
 
 1. Agent Compose already healthy at `/mnt/RJMSA_Nas/dividend-agent/src` with paper `.env`.
-2. Expose a loopback-only HTTP control plane that shells the same CLI as MCP:
-   - `broker verify-paper`
-   - `broker status` / `broker reconcile`
-   - `scheduler run` (dry-run jobs)
-   - pack activate (optional; UI also writes local playbook YAML)
+2. Bring up the HTTP control plane sidecar (`compose.api.yaml`) on `127.0.0.1:8787`:
+   - `GET /integrations/alpaca`, `/broker/verify-paper`, `/broker/status`
+   - `POST /packs/activate`, `POST /jobs/run` (always paused)
+   - `GET/POST /approvals…` (approve never submits)
+   - See repo `docs/AGENT_HTTP_CONTROL_PLANE.md`
 3. Bind `127.0.0.1` only (same posture as `compose.mcp.yaml` on `:8765`).
 4. From Jake’s Mac: SSH tunnel, then point the UI at the tunnel.
 
@@ -74,5 +74,10 @@ Cash is whatever the Alpaca **paper** account holds. There is no funding API in 
 | GET | `/api/integrations` | Secrets status (no values) |
 | POST | `/api/playbooks/:id/activate` | Activate + sleeve budget |
 | POST | `/api/jobs/dry-run` | Supervised paused scheduler run |
+| GET | `/api/approvals` | Live or sample approvals |
+| POST | `/api/approvals/:id/approve` | Approve via agent (`--no-submit` semantics) |
+| POST | `/api/approvals/:id/reject` | Reject via agent |
+| GET | `/api/jobs` | Live or sample job keys |
+| POST | `/api/jobs/run` | Paused scheduler run via agent |
 
 All POSTs go through `assertSameOriginMutation` (CSRF).

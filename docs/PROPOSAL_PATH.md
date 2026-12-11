@@ -21,6 +21,12 @@ CLI twin: `dividend-agent proposals ingest` (subcommand avoids the MCP denylist 
 - Hard blocks never enter the approval queue
 - `TRADING_PAUSED` / paper verification still fail-closed on any real submit path
 
+## UI approvals (P2)
+
+With `compose.api.yaml` on TrueNAS and `AGENT_API_URL=http://127.0.0.1:8787` (SSH tunnel),
+Playbook UI Approvals/Jobs call the same gateway queue. Approve from UI never submits;
+MCP path above still works solo without the UI.
+
 ## Example
 
 ```bash

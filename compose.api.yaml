@@ -1,0 +1,63 @@
+# Optional HTTP control plane for Playbook UI (TrueNAS / SSH tunnel).
+# Usage:
+#   docker compose -f compose.yaml -f compose.api.yaml --env-file .env up -d --build
+# TrueNAS:
+#   docker compose -f compose.yaml -f compose.truenas.yaml -f compose.api.yaml \
+#     --env-file .env up -d --build
+#
+# Security:
+# - Publishes ONLY on 127.0.0.1:8787 (loopback). Prefer SSH tunnel from Jake's Mac.
+# - Shares agent data/config volumes + env_file (paper keys stay on host/.env).
+# - Responses never echo ALPACA_* values (presence-only for /integrations/alpaca).
+# - Approvals approve/reject never submit orders; jobs/run forces TRADING_PAUSED.
+# - Set AGENT_API_TOKEN (or MCP_AUTH_TOKEN) for intentional LAN reverse-proxy use.
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+      args:
+        IMAGE_TAG: ${IMAGE_TAG:-0.1.0}
+    image: dividend-agent-api:${IMAGE_TAG:-0.1.0}
+    container_name: dividend-agent-api
+    restart: unless-stopped
+    init: true
+    depends_on:
+      agent:
+        condition: service_healthy
+    environment:
+      TZ: ${TZ:-America/Denver}
+      TRADING_PAUSED: ${TRADING_PAUSED:-true}
+      AGENT_API_HOST: 127.0.0.1
+      AGENT_API_PORT: "8787"
+      AGENT_API_TOKEN: ${AGENT_API_TOKEN:-${MCP_AUTH_TOKEN:-}}
+      DIVIDEND_AGENT_CONFIG_PATH: /config/strategy.yaml
+      DIVIDEND_AGENT_DB_PATH: /data/agent.sqlite3
+      DIVIDEND_AGENT_REPORTS_DIR: /reports
+      CONFIG_PATH: /config/strategy.yaml
+      DB_PATH: /data/agent.sqlite3
+      REPORTS_DIR: /reports
+    env_file:
+      - .env
+    volumes:
+      # Same mounts as agent (compose.truenas.yaml overrides these with bind paths).
+      - agent-data:/data
+      - agent-reports:/reports
+      - ${TRUENAS_CONFIG_PATH:-./config/strategy.example.yaml}:/config/strategy.yaml:ro
+    ports:
+      - "127.0.0.1:8787:8787"
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 128
+    mem_limit: 256m
+    cpus: "0.5"
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
