@@ -31,7 +31,7 @@ export default function ApprovalsPage() {
       <PageHeader
         kicker="Exception queue"
         title="Approvals"
-        description="Wireframe approve/reject marks sample exceptions by id. UI never submits paper orders — that stays on the agent gateway."
+        description="Sample queue for layout. Live approve/reject is via MCP approvals_* or dividend-agent approvals CLI (--no-submit). External LLM proposals enter through proposals_submit. UI never submits paper orders."
       />
 
       <div className="pb-rise mb-6 flex flex-wrap gap-2">

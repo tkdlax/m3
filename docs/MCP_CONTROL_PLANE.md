@@ -32,12 +32,26 @@ Hard blocks on the chat MCP:
 | `options_evaluate` | `options evaluate` |
 | `scheduler_run` | `scheduler run` |
 | `scheduler_status` | `scheduler status` |
+| `playbook_list` | `playbook list` |
+| `playbook_get_criteria` | `playbook criteria <id>` |
+| `proposals_submit` | `proposals ingest --json '…'` (always dry-run) |
+| `proposals_list` | `proposals list` |
 | `approvals_list` | `approvals list` |
 | `approvals_approve` | `approvals approve <id> --no-submit` |
 | `approvals_reject` | `approvals reject <id>` |
 | `status_summary` | `reports summary` |
 
-Absent by design: `trade *`, `ops *`, `submit_*`, Alpaca MCP passthrough.
+Absent by design: `trade *`, `ops *`, order-submit tools, Alpaca MCP passthrough.
+CLI uses `proposals ingest` because the MCP runner denylists the bare token `submit`.
+
+### External LLM proposal loop (P1)
+
+1. `playbook_get_criteria` — load hard blocks + how-to-propose (not only static `SKILL.md`)
+2. `proposals_submit` — typed JSON → `OrderManager.process_intent` with `force_dry_run=True`
+3. `approvals_list` / `approvals_approve` — operator marks exceptions (`--no-submit` on MCP)
+4. Paper submit remains on the agent gateway when mode/pause/guardrails allow (not via chat)
+
+See also the project store note `docs/proposal-path-p1.md` when present.
 
 ## Install (host / laptop)
 

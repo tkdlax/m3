@@ -44,6 +44,8 @@ research_app = typer.Typer(help="SEC research and issuer screening (read-only)."
 options_app = typer.Typer(help="Covered-call evaluation (proposals only unless trade submit).")
 trade_app = typer.Typer(help="Paper order lifecycle (dry-run / paper_auto).")
 approvals_app = typer.Typer(help="Human approval queue.")
+proposals_app = typer.Typer(help="External LLM proposal ingest (gateway dry-run only).")
+playbook_app = typer.Typer(help="Playbook criteria for chat agents (read-only).")
 scheduler_app = typer.Typer(help="Autonomous scheduler cycles (idempotent).")
 ops_app = typer.Typer(help="Operator promote / emergency helpers.")
 reports_app = typer.Typer(help="Reports and operator status summaries (read-only).")
@@ -54,6 +56,8 @@ app.add_typer(research_app, name="research")
 app.add_typer(options_app, name="options")
 app.add_typer(trade_app, name="trade")
 app.add_typer(approvals_app, name="approvals")
+app.add_typer(proposals_app, name="proposals")
+app.add_typer(playbook_app, name="playbook")
 app.add_typer(scheduler_app, name="scheduler")
 app.add_typer(ops_app, name="ops")
 app.add_typer(reports_app, name="reports")
@@ -715,6 +719,166 @@ def trade_recover_cmd(
         if callable(close):
             close()
     console.print_json(json.dumps(row))
+
+
+@proposals_app.command("ingest")
+def proposals_ingest_cmd(
+    config: Annotated[Path, typer.Option("--config", "-c")] = Path("config/strategy.example.yaml"),
+    db: Annotated[Path, typer.Option("--db")] = Path("/data/agent.sqlite3"),
+    json_payload: Annotated[
+        str | None,
+        typer.Option("--json", help="External proposal JSON object."),
+    ] = None,
+    file: Annotated[
+        Path | None,
+        typer.Option("--file", "-f", help="Path to proposal JSON file."),
+    ] = None,
+) -> None:
+    """Ingest an external LLM proposal into the gateway (always force dry-run).
+
+    Never places paper orders. Default require_approval queues an approval row.
+    MCP tool name remains proposals_submit → this CLI (submit token is denylisted).
+    """
+    from dividend_agent.brokers.factory import create_broker_adapter
+    from dividend_agent.execution.approval_queue import ApprovalQueue
+    from dividend_agent.execution.order_manager import OrderManager
+    from dividend_agent.proposals import ProposalIngestError, ingest_proposal, proposal_from_json
+    from dividend_agent.storage import ExecutionRepository
+
+    if (json_payload is None) == (file is None):
+        err_console.print("[red]provide exactly one of --json or --file[/red]")
+        raise typer.Exit(code=2)
+    try:
+        raw: str = file.read_text(encoding="utf-8") if file is not None else (json_payload or "")
+        proposal = proposal_from_json(raw)
+    except (OSError, ValueError, TypeError) as exc:
+        err_console.print(f"[red]invalid proposal:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+
+    try:
+        cfg = load_config(config)
+    except ConfigError as exc:
+        err_console.print(f"[red]config error:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+
+    try:
+        adapter = create_broker_adapter()
+    except BrokerConfigError as exc:
+        err_console.print(f"[red]fail closed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    conn = open_migrated(db)
+    try:
+        repo = ExecutionRepository(conn)
+        mgr = OrderManager(
+            config=cfg,
+            broker=adapter,
+            repo=repo,
+            approvals=ApprovalQueue(repo),
+        )
+        try:
+            result = ingest_proposal(proposal, manager=mgr, force_dry_run=True)
+        except ProposalIngestError as exc:
+            err_console.print(f"[red]ingest refused:[/red] {exc}")
+            raise typer.Exit(code=1) from exc
+    finally:
+        conn.close()
+        close = getattr(adapter, "close", None)
+        if callable(close):
+            close()
+
+    console.print_json(json.dumps(result.as_dict()))
+    if result.hard_block:
+        err_console.print("[yellow]hard-blocked[/yellow] — not queued for approval.")
+        raise typer.Exit(code=1)
+    if result.approval_id:
+        console.print(f"[green]queued[/green] approval_id={result.approval_id}")
+    else:
+        console.print(f"[green]accepted[/green] state={result.state} (dry-run; not submitted)")
+
+
+@proposals_app.command("list")
+def proposals_list_cmd(
+    db: Annotated[Path, typer.Option("--db")] = Path("/data/agent.sqlite3"),
+    limit: Annotated[int, typer.Option("--limit", min=1, max=500)] = 50,
+) -> None:
+    """List recent gateway orders that originated from external LLM proposals."""
+    from dividend_agent.storage import ExecutionRepository
+
+    conn = open_migrated(db)
+    try:
+        rows = ExecutionRepository(conn).list_orders()
+    finally:
+        conn.close()
+    external: list[dict[str, object]] = []
+    for row in reversed(rows):
+        intent_raw = row.get("intent_json") or "{}"
+        try:
+            intent = json.loads(str(intent_raw))
+        except json.JSONDecodeError:
+            continue
+        extras = intent.get("extras") if isinstance(intent, dict) else None
+        if not isinstance(extras, dict) or extras.get("source") != "external_llm":
+            continue
+        external.append(
+            {
+                "client_order_id": row.get("client_order_id"),
+                "intent_id": row.get("intent_id"),
+                "symbol": row.get("symbol"),
+                "state": row.get("state"),
+                "hard_block": row.get("hard_block"),
+                "requires_approval": row.get("requires_approval"),
+                "playbook_id": extras.get("playbook_id"),
+                "created_at": row.get("created_at"),
+                "rejection_reasons_json": row.get("rejection_reasons_json"),
+            }
+        )
+        if len(external) >= limit:
+            break
+    console.print_json(json.dumps(external))
+
+
+@playbook_app.command("list")
+def playbook_list_cmd(
+    config: Annotated[Path, typer.Option("--config", "-c")] = Path("config/strategy.example.yaml"),
+    playbooks_dir: Annotated[
+        Path | None,
+        typer.Option("--playbooks-dir", help="Optional directory of playbook YAML packs."),
+    ] = None,
+) -> None:
+    """List host strategy + pack playbooks (read-only)."""
+    from dividend_agent.playbooks import PlaybookCriteriaError, list_playbooks
+
+    try:
+        rows = list_playbooks(config_path=config, playbooks_dir=playbooks_dir)
+    except PlaybookCriteriaError as exc:
+        err_console.print(f"[red]playbook list failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+    console.print_json(json.dumps(rows))
+
+
+@playbook_app.command("criteria")
+def playbook_criteria_cmd(
+    playbook_id: Annotated[str, typer.Argument(help="Playbook id (or host-strategy).")],
+    config: Annotated[Path, typer.Option("--config", "-c")] = Path("config/strategy.example.yaml"),
+    playbooks_dir: Annotated[
+        Path | None,
+        typer.Option("--playbooks-dir", help="Optional directory of playbook YAML packs."),
+    ] = None,
+) -> None:
+    """Serve playbook criteria + how-to-propose for chat agents."""
+    from dividend_agent.playbooks import PlaybookCriteriaError, get_playbook_criteria
+
+    try:
+        payload = get_playbook_criteria(
+            playbook_id,
+            config_path=config,
+            playbooks_dir=playbooks_dir,
+        )
+    except (PlaybookCriteriaError, ConfigError) as exc:
+        err_console.print(f"[red]criteria failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+    console.print_json(json.dumps(payload))
 
 
 @approvals_app.command("list")

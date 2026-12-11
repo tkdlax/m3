@@ -38,10 +38,12 @@ def create_server(
     port = int(os.environ.get("MCP_PORT", "8765"))
     instructions = (
         "Paper-only dividend-agent control plane. Tools wrap the dividend-agent "
-        "CLI (local or docker exec). No Alpaca credentials, no raw order APIs, "
-        "no free-text trade approval. Approvals require a concrete approval_id "
-        "and never submit orders. Official Alpaca MCP belongs inside the broker "
-        "adapter later — chat agents must not call it for trading."
+        "CLI (local or docker exec). Load playbook criteria via playbook_* tools, "
+        "submit structured proposals via proposals_submit (gateway dry-run only), "
+        "and approve by concrete approval_id. No Alpaca credentials, no raw order "
+        "APIs, no free-text trade approval, no submit-order tools. Approvals always "
+        "use --no-submit. Official Alpaca MCP belongs inside the broker adapter — "
+        "chat agents must not call it for trading."
     )
     mcp = FastMCP(name, instructions=instructions, host=host, port=port)
 
@@ -221,6 +223,84 @@ def create_server(
         return _run(["scheduler", "status", "--db", db_path or cfg.db_path])
 
     @mcp.tool(
+        name="proposals_submit",
+        description=(
+            "Ingest a typed external LLM proposal JSON into the gateway. "
+            "Always force dry-run — never submits paper orders. "
+            "Default require_approval queues an approvals row."
+        ),
+    )
+    def proposals_submit(
+        proposal_json: str,
+        config_path: str | None = None,
+        db_path: str | None = None,
+    ) -> str:
+        # CLI subcommand is "ingest" (bare "submit" is a forbidden MCP argv token).
+        args = [
+            "proposals",
+            "ingest",
+            "--config",
+            config_path or cfg.config_path,
+            "--db",
+            db_path or cfg.db_path,
+            "--json",
+            proposal_json,
+        ]
+        return _run(args)
+
+    @mcp.tool(
+        name="proposals_list",
+        description="List recent gateway rows that originated from external LLM proposals.",
+    )
+    def proposals_list(db_path: str | None = None, limit: int = 50) -> str:
+        return _run(
+            [
+                "proposals",
+                "list",
+                "--db",
+                db_path or cfg.db_path,
+                "--limit",
+                str(max(1, min(limit, 500))),
+            ]
+        )
+
+    @mcp.tool(
+        name="playbook_list",
+        description="List host strategy and pack playbooks (criteria sources for proposals).",
+    )
+    def playbook_list(
+        config_path: str | None = None,
+        playbooks_dir: str | None = None,
+    ) -> str:
+        args = ["playbook", "list", "--config", config_path or cfg.config_path]
+        if playbooks_dir:
+            args.extend(["--playbooks-dir", playbooks_dir])
+        return _run(args)
+
+    @mcp.tool(
+        name="playbook_get_criteria",
+        description=(
+            "Serve playbook criteria, hard blocks, skill excerpt, and how-to-propose "
+            "instructions (preferred over reading static SKILL.md alone)."
+        ),
+    )
+    def playbook_get_criteria(
+        playbook_id: str,
+        config_path: str | None = None,
+        playbooks_dir: str | None = None,
+    ) -> str:
+        args = [
+            "playbook",
+            "criteria",
+            playbook_id.strip(),
+            "--config",
+            config_path or cfg.config_path,
+        ]
+        if playbooks_dir:
+            args.extend(["--playbooks-dir", playbooks_dir])
+        return _run(args)
+
+    @mcp.tool(
         name="approvals_list",
         description="List pending approval queue rows.",
     )
@@ -292,6 +372,10 @@ def create_server(
         options_evaluate,
         scheduler_run,
         scheduler_status,
+        proposals_submit,
+        proposals_list,
+        playbook_list,
+        playbook_get_criteria,
         approvals_list,
         approvals_approve,
         approvals_reject,

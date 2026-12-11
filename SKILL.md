@@ -22,11 +22,12 @@ Operate and extend a **paper-only** dividend income + covered-call system. Prefe
 
 ## Workflow
 
-1. Reconcile / verify paper (fail closed if not verified).
-2. Research and qualify with citations; missing data → reject or review.
-3. Generate covered-call intents; validate hard gates.
-4. Dry-run by default; `paper_auto` only after explicit operator config and resolved limits.
-5. Persist audit trails for every decision.
+1. Load criteria via MCP `playbook_list` / `playbook_get_criteria` (preferred over this file alone).
+2. Reconcile / verify paper (fail closed if not verified).
+3. Research and qualify with citations; missing data → reject or review.
+4. Submit structured proposals with MCP `proposals_submit` (gateway dry-run only — never order submit).
+5. Operator approves via `approvals_approve` by id (`--no-submit`); app gateway executes when allowed.
+6. Persist audit trails for every decision.
 
 ## Required outputs
 

@@ -152,6 +152,39 @@ def test_status_summary_tool_uses_reports_summary() -> None:
     assert captured[0][:2] == ["reports", "summary"]
 
 
+def test_proposals_submit_tool_uses_ingest_cli() -> None:
+    server = create_server(
+        runner_config=RunnerConfig(backend=CliBackend.LOCAL, config_path=str(EXAMPLE))
+    )
+    captured: list[list[str]] = []
+
+    def fake_run(cli_args: list[str], cfg: RunnerConfig | None = None):  # noqa: ANN001
+        from dividend_agent.mcp_server.runner import CliResult
+
+        captured.append(list(cli_args))
+        return CliResult(argv=tuple(cli_args), exit_code=0, stdout="{}", stderr="")
+
+    proposal = (
+        '{"schema_version":"1","playbook_id":"dividend-covered-call",'
+        '"account_id":"a","symbol":"GIS","side":"buy","quantity":"1",'
+        '"rule_config_version":"v1"}'
+    )
+    with patch("dividend_agent.mcp_server.server.run_cli", side_effect=fake_run):
+        asyncio.run(server.call_tool("proposals_submit", {"proposal_json": proposal}))
+    assert captured[0][:2] == ["proposals", "ingest"]
+    assert "--json" in captured[0]
+    assert "submit" not in captured[0]
+    assert "--submit" not in captured[0]
+
+
+def test_playbook_tools_on_allowlist() -> None:
+    assert "playbook_list" in ALLOWED_TOOL_NAMES
+    assert "playbook_get_criteria" in ALLOWED_TOOL_NAMES
+    assert "proposals_submit" in ALLOWED_TOOL_NAMES
+    validate_cli_argv(["proposals", "ingest", "--json", "{}"])
+    validate_cli_argv(["playbook", "criteria", "dividend-covered-call"])
+
+
 def test_http_non_loopback_without_token_refuses(monkeypatch: pytest.MonkeyPatch) -> None:
     from dividend_agent.mcp_server import server as server_mod
 

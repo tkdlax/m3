@@ -6,8 +6,10 @@
 |---|---|
 | `src/dividend_agent/` | Application package |
 | `src/dividend_agent/mcp_server/` | Chat MCP control plane (CLI wrappers only) |
+| `src/dividend_agent/proposals/` | External LLM proposal schema + gateway ingest |
+| `src/dividend_agent/playbooks/` | Playbook criteria served via MCP/CLI |
 | `config/` | Example strategy / logging YAML |
-| `docs/` | Strategy, architecture, ops, MCP |
+| `docs/` | Strategy, architecture, ops, MCP, proposal path |
 | `tests/` | unit / integration / contract / scenarios |
 | `compose.yaml` | Dry-run Docker deployment |
 | `compose.mcp.yaml` | Optional localhost MCP sidecar |

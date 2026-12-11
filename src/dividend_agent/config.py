@@ -198,7 +198,8 @@ class ConfigError(ValueError):
     """Invalid or unreadable strategy configuration."""
 
 
-def _expand_env(value: Any) -> Any:
+def expand_env_vars(value: Any) -> Any:
+    """Expand ``${ENV}`` placeholders in nested config structures."""
     if isinstance(value, str):
 
         def repl(match: re.Match[str]) -> str:
@@ -207,10 +208,14 @@ def _expand_env(value: Any) -> Any:
 
         return _ENV_PATTERN.sub(repl, value)
     if isinstance(value, dict):
-        return {k: _expand_env(v) for k, v in value.items()}
+        return {k: expand_env_vars(v) for k, v in value.items()}
     if isinstance(value, list):
-        return [_expand_env(v) for v in value]
+        return [expand_env_vars(v) for v in value]
     return value
+
+
+# Back-compat alias for internal callers.
+_expand_env = expand_env_vars
 
 
 def load_config(path: str | Path) -> AppConfig:
@@ -226,7 +231,7 @@ def load_config(path: str | Path) -> AppConfig:
         raise ConfigError(f"config file is empty: {config_path}")
     if not isinstance(raw, dict):
         raise ConfigError(f"config root must be a mapping: {config_path}")
-    expanded = _expand_env(raw)
+    expanded = expand_env_vars(raw)
     try:
         return AppConfig.model_validate(expanded)
     except ValidationError as exc:
