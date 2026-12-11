@@ -36,7 +36,10 @@ def test_example_has_null_guardrails() -> None:
     cfg = load_config(EXAMPLE)
     unresolved = null_execution_guardrails(cfg)
     assert "max_position_pct" in unresolved
+    assert "min_position_notional_usd" in unresolved
     assert "min_cash_reserve_usd" in unresolved
+    # max_new_stock_order_notional_usd is optional (effective position formula is primary).
+    assert "max_new_stock_order_notional_usd" not in unresolved
     assert len(unresolved) == 7
 
 
@@ -66,12 +69,13 @@ def test_resolved_guardrails_allow_assert(tmp_path: Path) -> None:
         {
             "auto_paper_orders_enabled": True,
             "max_position_pct": 0.1,
+            "min_position_notional_usd": 5000.0,
             "max_portfolio_order_notional_usd": 5000.0,
             "min_cash_reserve_usd": 1000.0,
             "min_option_bid_usd_per_share": 0.05,
             "max_option_bid_ask_spread_pct": 0.25,
             "min_option_open_interest": 100,
-            "max_new_stock_order_notional_usd": 2500.0,
+            "max_new_stock_order_notional_usd": None,
         }
     )
     path = tmp_path / "strategy.yaml"

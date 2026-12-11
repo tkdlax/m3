@@ -1,12 +1,13 @@
 """Allocation / concentration checks against resolved §21 numeric limits.
 
-Semantics (Milestone A):
+Semantics (Milestone A + Jake §21 position floor):
 - **Option order notional** = contracts × deliverable × limit_price (premium
   received). Compared to ``max_portfolio_order_notional_usd`` when set.
-- **Stock order notional** = qty × limit_price (or market placeholder). Compared
-  to ``max_new_stock_order_notional_usd`` when set.
-- **Issuer allocation** = (existing issuer equity market value + incremental
-  stock notional) / portfolio equity ≤ ``max_position_pct``.
+- **Effective max position notional** =
+  ``max(portfolio_equity * max_position_pct, min_position_notional_usd)``.
+  Stock buys must keep issuer equity market value (existing + incremental)
+  ≤ this effective cap. Stock order notional is capped by remaining room
+  under that cap (optional ``max_new_stock_order_notional_usd`` may tighten).
 - **Cash reserve** = cash − stock buy notional (calls add cash) ≥
   ``min_cash_reserve_usd``. Covered-call sells do not consume cash reserve.
 """
@@ -16,7 +17,7 @@ from __future__ import annotations
 from decimal import Decimal
 
 from dividend_agent.brokers.types import AccountSnapshot, PositionSnapshot
-from dividend_agent.config import AppConfig
+from dividend_agent.config import AppConfig, ExecutionConfig
 from dividend_agent.domain.models import TradeIntent
 from dividend_agent.options.gates import CandidateEvaluation
 from dividend_agent.portfolio.lots import CoverageState, contracts_coverable
@@ -48,6 +49,59 @@ def stock_order_notional(intent: TradeIntent) -> Decimal | None:
     if intent.limit_price is None:
         return None
     return intent.quantity * intent.limit_price
+
+
+def effective_max_position_notional(
+    *,
+    portfolio_equity: Decimal | float | int | str,
+    max_position_pct: float | None,
+    min_position_notional_usd: float | None,
+) -> Decimal | None:
+    """Return max(equity * pct, floor), or None if either input is unresolved."""
+    if max_position_pct is None or min_position_notional_usd is None:
+        return None
+    equity = Decimal(str(portfolio_equity))
+    pct_cap = equity * Decimal(str(max_position_pct))
+    floor = Decimal(str(min_position_notional_usd))
+    return max(pct_cap, floor)
+
+
+def effective_max_position_notional_from_config(
+    exec_cfg: ExecutionConfig,
+    portfolio_equity: Decimal | float | int | str,
+) -> Decimal | None:
+    """YAML-driven effective position cap for the given equity."""
+    return effective_max_position_notional(
+        portfolio_equity=portfolio_equity,
+        max_position_pct=exec_cfg.max_position_pct,
+        min_position_notional_usd=exec_cfg.min_position_notional_usd,
+    )
+
+
+def stock_order_notional_cap(
+    *,
+    exec_cfg: ExecutionConfig,
+    portfolio_equity: Decimal | float | int | str,
+    existing_issuer_mv: Decimal = Decimal("0"),
+) -> Decimal | None:
+    """Max stock order notional from remaining room under the effective position cap.
+
+    Optional ``max_new_stock_order_notional_usd`` is an additional tighter ceiling
+    when set; it is never the sole limiter when the position floor formula applies.
+    """
+    effective = effective_max_position_notional_from_config(exec_cfg, portfolio_equity)
+    if effective is None:
+        if exec_cfg.max_new_stock_order_notional_usd is None:
+            return None
+        return Decimal(str(exec_cfg.max_new_stock_order_notional_usd))
+
+    remaining = effective - existing_issuer_mv
+    if remaining < 0:
+        remaining = Decimal("0")
+    if exec_cfg.max_new_stock_order_notional_usd is not None:
+        tighter = Decimal(str(exec_cfg.max_new_stock_order_notional_usd))
+        remaining = min(remaining, tighter)
+    return remaining
 
 
 def issuer_equity_market_value(
@@ -101,21 +155,33 @@ def evaluate_allocation_limits(
             reasons.append("missing_limit_price_for_notional_check")
     else:
         notional = stock_order_notional(intent)
-        max_stock = exec_cfg.max_new_stock_order_notional_usd
-        if max_stock is not None and notional is not None and notional > Decimal(str(max_stock)):
-            reasons.append(f"stock_order_notional_exceeded:{notional}>{max_stock}")
-        elif max_stock is not None and notional is None:
+        existing = (
+            issuer_equity_market_value(positions, underlying)
+            if underlying is not None
+            else Decimal("0")
+        )
+        is_buy = intent.side.lower() in {"buy", "buy_to_cover"}
+        order_cap = stock_order_notional_cap(
+            exec_cfg=exec_cfg,
+            portfolio_equity=account.equity,
+            existing_issuer_mv=existing if is_buy else Decimal("0"),
+        )
+        if order_cap is not None and notional is not None and notional > order_cap:
+            reasons.append(f"stock_order_notional_exceeded:{notional}>{order_cap}")
+        elif order_cap is not None and notional is None:
             reasons.append("missing_limit_price_for_notional_check")
 
-        max_pct = exec_cfg.max_position_pct
-        if max_pct is not None and underlying is not None and account.equity > 0:
-            existing = issuer_equity_market_value(positions, underlying)
+        effective = effective_max_position_notional_from_config(exec_cfg, account.equity)
+        if (
+            effective is not None
+            and underlying is not None
+            and account.equity > 0
+            and intent.side.lower() in {"buy", "buy_to_cover"}
+        ):
             incremental = notional or Decimal("0")
-            # Buys increase issuer exposure; sells reduce it (not enforced here).
-            if intent.side.lower() in {"buy", "buy_to_cover"}:
-                projected = (existing + incremental) / account.equity
-                if projected > Decimal(str(max_pct)):
-                    reasons.append(f"issuer_allocation_exceeded:{projected}>{max_pct}")
+            projected = existing + incremental
+            if projected > effective:
+                reasons.append(f"issuer_allocation_exceeded:{projected}>{effective}")
 
         min_cash = exec_cfg.min_cash_reserve_usd
         if min_cash is not None and intent.side.lower() == "buy":
@@ -126,13 +192,12 @@ def evaluate_allocation_limits(
 
     # Covered-call path: still enforce issuer concentration on underlying equity
     # already held (calls should not push issuer % via stock, but oversized
-    # portfolios are blocked if max_position_pct is set and holdings exceed it).
-    max_pct = exec_cfg.max_position_pct
-    if is_option and max_pct is not None and underlying is not None and account.equity > 0:
+    # portfolios are blocked if the effective position cap is exceeded).
+    effective = effective_max_position_notional_from_config(exec_cfg, account.equity)
+    if is_option and effective is not None and underlying is not None and account.equity > 0:
         existing = issuer_equity_market_value(positions, underlying)
-        pct = existing / account.equity
-        if pct > Decimal(str(max_pct)):
-            reasons.append(f"issuer_allocation_exceeded:{pct}>{max_pct}")
+        if existing > effective:
+            reasons.append(f"issuer_allocation_exceeded:{existing}>{effective}")
 
     # Cash reserve: covered-call sell does not spend cash; stock buys checked above.
     # Portfolio-level max order notional for options already applied.

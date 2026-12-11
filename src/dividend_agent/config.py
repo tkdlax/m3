@@ -93,12 +93,16 @@ class ExecutionConfig(BaseModel):
     require_fresh_quote_seconds: int = Field(default=60, ge=1)
     require_idempotency_key: bool = True
     # Spec §11 / §21 — must be decided by operator before auto trading.
+    # Effective max position notional = max(equity * max_position_pct, min_position_notional_usd).
     max_position_pct: float | None = None
+    min_position_notional_usd: float | None = None
     max_portfolio_order_notional_usd: float | None = None
     min_cash_reserve_usd: float | None = None
     min_option_bid_usd_per_share: float | None = None
     max_option_bid_ask_spread_pct: float | None = None
     min_option_open_interest: int | None = None
+    # Optional tighter stock-order ceiling. When null, stock order notional is
+    # capped solely by remaining room under the effective max position notional.
     max_new_stock_order_notional_usd: float | None = None
 
     @property
@@ -106,12 +110,12 @@ class ExecutionConfig(BaseModel):
         """Names of null guardrails that block autonomous submission."""
         fields = (
             "max_position_pct",
+            "min_position_notional_usd",
             "max_portfolio_order_notional_usd",
             "min_cash_reserve_usd",
             "min_option_bid_usd_per_share",
             "max_option_bid_ask_spread_pct",
             "min_option_open_interest",
-            "max_new_stock_order_notional_usd",
         )
         return [name for name in fields if getattr(self, name) is None]
 

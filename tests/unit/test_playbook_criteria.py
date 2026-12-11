@@ -34,6 +34,29 @@ def test_get_criteria_for_seed_playbook() -> None:
     assert payload["how_to_propose"]["submit_tool"] == "proposals_submit"
     assert "proposals_submit" in payload["how_to_propose"]["mcp_tools"]
     assert payload["skill_excerpt"]
+    sizing = payload["position_sizing"]
+    assert sizing["formula"].startswith("max(portfolio_equity")
+    assert payload["execution"]["max_position_pct"] == 0.10
+    assert payload["execution"]["min_position_notional_usd"] == 5000
+    assert sizing["examples_usd"]["equity_100000"] == 10000.0
+    assert sizing["examples_usd"]["equity_40000"] == 5000.0
+    assert sizing["examples_usd"]["equity_30000"] == 5000.0
+    assert sizing["null_execution_guardrails_for_auto_submit"] == []
+
+
+HOST_PAPER = ROOT / "config" / "strategy.host.paper.yaml"
+
+
+def test_host_paper_strategy_has_no_null_auto_submit_guardrails() -> None:
+    payload = get_playbook_criteria(
+        "host-strategy",
+        config_path=HOST_PAPER,
+        playbooks_dir=UI_PLAYBOOKS,
+    )
+    assert payload["execution"]["max_position_pct"] == 0.10
+    assert payload["execution"]["min_position_notional_usd"] == 5000
+    assert payload["position_sizing"]["null_execution_guardrails_for_auto_submit"] == []
+    assert payload["position_sizing"]["examples_usd"]["equity_100000"] == 10000.0
 
 
 def test_proposal_instructions_forbid_secrets() -> None:

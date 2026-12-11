@@ -102,6 +102,7 @@ export default async function PlaybookDetailPage({
         <div className="flex flex-wrap gap-2">
           {[
             "max_position_pct",
+            "min_position_notional_usd",
             "max_portfolio_order_notional_usd",
             "min_cash_reserve_usd",
             "min_option_bid_usd_per_share",
