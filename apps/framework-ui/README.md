@@ -23,7 +23,7 @@ The UI never enables `paper_auto` or unpauses trading.
 
 ## Agent adapter (`AGENT_API_URL`)
 
-Browser routes call Next.js API handlers. Those handlers talk to a thin TrueNAS control-plane HTTP API when `AGENT_API_URL` is set; otherwise a **sample adapter** is used (clearly labeled).
+Browser routes call Next.js API handlers. Those handlers talk to a thin TrueNAS control-plane HTTP API when `AGENT_API_URL` is set; otherwise a **sample adapter** is used (clearly labeled). After rotating App Secrets, press **Apply** on the secrets page (or republish) so the hosted runtime reloads `AGENT_API_*`.
 
 | Env | Purpose |
 |---|---|
