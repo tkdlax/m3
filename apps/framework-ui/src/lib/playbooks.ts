@@ -97,15 +97,15 @@ function readMeta(
 }
 
 export async function ensurePlaybooksDir(): Promise<void> {
-  await fs.mkdir(DATA_DIR, { recursive: true });
-  const existing = await fs.readdir(DATA_DIR);
+  await fs.mkdir(/*turbopackIgnore: true*/ DATA_DIR, { recursive: true });
+  const existing = await fs.readdir(/*turbopackIgnore: true*/ DATA_DIR);
   if (existing.some((f) => /\.ya?ml$/i.test(f))) return;
   try {
     const seeds = await fs.readdir(SEED_DIR);
     for (const filename of seeds.filter((f) => /\.ya?ml$/i.test(f))) {
       await fs.copyFile(
         path.join(SEED_DIR, filename),
-        path.join(DATA_DIR, filename),
+        path.join(/*turbopackIgnore: true*/ DATA_DIR, filename),
       );
     }
   } catch {
@@ -115,7 +115,7 @@ export async function ensurePlaybooksDir(): Promise<void> {
 
 export async function listPlaybooks(): Promise<PlaybookMeta[]> {
   await ensurePlaybooksDir();
-  const entries = await fs.readdir(DATA_DIR);
+  const entries = await fs.readdir(/*turbopackIgnore: true*/ DATA_DIR);
   const yamlFiles = entries.filter((f) => /\.ya?ml$/i.test(f));
   const rows: PlaybookMeta[] = [];
 
