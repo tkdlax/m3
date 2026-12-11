@@ -373,7 +373,11 @@ export default function SetupPage() {
             </div>
             <Button
               onClick={activate}
-              disabled={pending || state?.steps.portfolio === "blocked"}
+              disabled={
+                pending ||
+                state?.steps.activatePlaybook === "blocked" ||
+                state?.steps.connectAlpaca !== "done"
+              }
             >
               {pending ? "Working…" : "Activate playbook"}
             </Button>

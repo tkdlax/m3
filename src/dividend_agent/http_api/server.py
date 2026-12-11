@@ -20,6 +20,7 @@ from dividend_agent.http_api.service import (
     integrations_alpaca,
     jobs_run,
     packs_activate,
+    packs_active,
     scheduler_status,
 )
 
@@ -156,6 +157,8 @@ class ControlPlaneHandler(BaseHTTPRequestHandler):
         if method == "GET" and path == "/scheduler/status":
             return scheduler_status(config=cfg)
 
+        if method == "GET" and path == "/packs/active":
+            return packs_active(config=cfg)
         if method == "POST" and path == "/packs/activate":
             return packs_activate(self._read_json(), config=cfg)
         if method == "POST" and path == "/jobs/run":

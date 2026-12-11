@@ -10,6 +10,7 @@ Thin JSON API for `apps/framework-ui` when `AGENT_API_URL` is set. Same fail-clo
 | GET | `/integrations/alpaca` | Key **presence** + pause (never values) |
 | GET | `/broker/verify-paper` | Paper verify |
 | GET | `/broker/status` | Ledger equity / cash / buying power |
+| GET | `/packs/active` | Last pack activation from `/data` (or empty) |
 | POST | `/packs/activate` | Record pack + sleeve budget (`paper_dry_run`) |
 | POST | `/jobs/run` | Scheduler once; refuses unpause / `paper_auto` |
 | GET | `/approvals?status=pending\|all\|…` | Approval queue |

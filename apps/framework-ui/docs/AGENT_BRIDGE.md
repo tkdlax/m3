@@ -39,7 +39,9 @@ docker compose -f compose.yaml -f compose.truenas.yaml \
   --env-file .env up -d --build
 ```
 
-Full contract: repo `docs/HTTP_CONTROL_PLANE.md`. Endpoints include integrations/alpaca, broker verify+status, packs/activate, jobs/run, approvals list/approve/reject, scheduler/status.
+Full contract: repo `docs/HTTP_CONTROL_PLANE.md`. Endpoints include integrations/alpaca, broker verify+status, packs/active + packs/activate, jobs/run, approvals list/approve/reject, scheduler/status.
+
+Setup Step 3 (Activate) unlocks once Alpaca is connected. After activate, state is refreshed from `GET /packs/active` on the agent and a local tmp session file so the step stays **done** across UI restarts.
 3. Bind `127.0.0.1` only (same posture as `compose.mcp.yaml` on `:8765`).
 4. From Jake’s Mac: SSH tunnel, then point the UI at the tunnel.
 
