@@ -6,6 +6,11 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- P1 external LLM proposal path: typed `ExternalProposal` → `proposals ingest` /
+  MCP `proposals_submit` into `OrderManager` (always force dry-run); MCP
+  `playbook_list` / `playbook_get_criteria` serve criteria + how-to-propose;
+  `proposals list` for gateway outcomes; tests for ingest + hard-block reject.
+  Chat still has no order-submit tools and never receives Alpaca secrets.
 - MCP control plane for Grok/Claude/Cursor: allowlisted CLI tools only
   (`src/dividend_agent/mcp_server/`), optional `compose.mcp.yaml` localhost sidecar,
   `docs/MCP_CONTROL_PLANE.md`, `reports summary` CLI; no Alpaca secrets or order submit.

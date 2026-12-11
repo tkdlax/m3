@@ -24,6 +24,10 @@ ALLOWED_TOOL_NAMES: Final[frozenset[str]] = frozenset(
         "approvals_list",
         "approvals_approve",
         "approvals_reject",
+        "proposals_submit",
+        "proposals_list",
+        "playbook_list",
+        "playbook_get_criteria",
         "status_summary",
     }
 )
@@ -66,6 +70,10 @@ ALLOWED_CLI_PREFIXES: Final[tuple[tuple[str, ...], ...]] = (
     ("approvals", "list"),
     ("approvals", "approve"),
     ("approvals", "reject"),
+    ("proposals", "ingest"),
+    ("proposals", "list"),
+    ("playbook", "list"),
+    ("playbook", "criteria"),
     ("reports", "summary"),
 )
 
