@@ -6,13 +6,15 @@
 |---|---|
 | `src/dividend_agent/` | Application package |
 | `src/dividend_agent/mcp_server/` | Chat MCP control plane (CLI wrappers only) |
+| `src/dividend_agent/http_api/` | Playbook UI HTTP control plane (`AGENT_API_URL`) |
 | `src/dividend_agent/proposals/` | External LLM proposal schema + gateway ingest |
 | `src/dividend_agent/playbooks/` | Playbook criteria served via MCP/CLI |
 | `config/` | Example strategy / logging YAML |
-| `docs/` | Strategy, architecture, ops, MCP, proposal path |
+| `docs/` | Strategy, architecture, ops, MCP, HTTP API, proposal path |
 | `tests/` | unit / integration / contract / scenarios |
 | `compose.yaml` | Dry-run Docker deployment |
 | `compose.mcp.yaml` | Optional localhost MCP sidecar |
+| `compose.api.yaml` | Optional localhost HTTP API (`:8787`) |
 
 ## Commands
 
@@ -28,6 +30,7 @@ uv run dividend-agent research screen GIS --trailing-yield 0.06 --price 40 \
 docker compose build
 uv sync --extra mcp
 uv run dividend-agent-mcp   # stdio MCP; see docs/MCP_CONTROL_PLANE.md
+uv run dividend-agent-api   # UI HTTP API on :8787; see docs/HTTP_CONTROL_PLANE.md
 ```
 
 ## Style

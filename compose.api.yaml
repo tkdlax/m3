@@ -1,0 +1,80 @@
+# Optional HTTP control plane for Playbook UI (AGENT_API_URL).
+# Usage:
+#   docker compose -f compose.yaml -f compose.api.yaml --env-file .env up -d --build
+# TrueNAS (+ datasets):
+#   docker compose -f compose.yaml -f compose.truenas.yaml -f compose.api.yaml \
+#     --env-file .env up -d --build
+#
+# Security model:
+# - Publishes ONLY on 127.0.0.1:8787 (loopback). Do not change to 0.0.0.0 without
+#   AGENT_API_TOKEN + firewall / Tailscale ACL.
+# - Reuses the agent image; Alpaca keys stay in this process env_file but are
+#   never returned in JSON responses.
+# - Approvals are always --no-submit. UI cannot unpause or enable paper_auto.
+# Docs: docs/HTTP_CONTROL_PLANE.md and apps/framework-ui/docs/AGENT_BRIDGE.md
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        IMAGE_TAG: ${IMAGE_TAG:-0.1.0}
+    image: dividend-agent:${IMAGE_TAG:-0.1.0}
+    container_name: dividend-agent-api
+    restart: unless-stopped
+    user: "10001:10001"
+    init: true
+    depends_on:
+      agent:
+        condition: service_healthy
+    # Bypass agent scheduler entrypoint — this service is HTTP-only.
+    entrypoint: ["dividend-agent-api"]
+    environment:
+      TZ: ${TZ:-America/Denver}
+      TRADING_PAUSED: ${TRADING_PAUSED:-true}
+      AGENT_API_HOST: 127.0.0.1
+      AGENT_API_PORT: "8787"
+      AGENT_API_TOKEN: ${AGENT_API_TOKEN:-${MCP_AUTH_TOKEN:-}}
+      CONFIG_PATH: /config/strategy.yaml
+      DB_PATH: /data/agent.sqlite3
+      REPORTS_DIR: /reports
+      DIVIDEND_AGENT_CONFIG_PATH: /config/strategy.yaml
+      DIVIDEND_AGENT_DB_PATH: /data/agent.sqlite3
+      DIVIDEND_AGENT_REPORTS_DIR: /reports
+      DIVIDEND_AGENT_PACK_STATE_PATH: /data/ui_pack_state.json
+    env_file:
+      - .env
+    volumes:
+      - agent-data:/data
+      - agent-reports:/reports
+      - ./config/strategy.example.yaml:/config/strategy.yaml:ro
+    ports:
+      - "127.0.0.1:8787:8787"
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 128
+    mem_limit: 256m
+    cpus: "0.5"
+    healthcheck:
+      # Token optional; when AGENT_API_TOKEN is set, probe sends Bearer.
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import os,urllib.request; t=(os.environ.get('AGENT_API_TOKEN') or '').strip(); h={'Authorization':'Bearer '+t} if t else {}; urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8787/health', headers=h), timeout=3)",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"

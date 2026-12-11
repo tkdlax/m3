@@ -64,17 +64,20 @@ Details: [docs/OPERATIONS.md](docs/OPERATIONS.md). Spec: [docs/PROJECT_SPEC.md](
 - Kill switch: `TRADING_PAUSED` / `ops emergency-stop` (invalid values = paused).
 - Exact Alpaca paper URL only (`paper-api.alpaca.markets`).
 
-## Framework UI (Playbook wireframe)
+## Framework UI (Playbook)
 
-Operator / investment-framework shell lives in [`apps/framework-ui`](apps/framework-ui). Brand: **Playbook**. Paper-only sample data; import YAML playbooks into `apps/framework-ui/data/playbooks/`.
+Operator / investment-framework shell lives in [`apps/framework-ui`](apps/framework-ui). Brand: **Playbook**. Setup / Approvals / Jobs use live data when `AGENT_API_URL` points at the agent HTTP control plane; otherwise a labeled sample adapter.
 
 ```bash
+# Agent HTTP API (TrueNAS / laptop) — loopback only
+docker compose -f compose.yaml -f compose.api.yaml --env-file .env up -d --build
+# UI
 cd apps/framework-ui
-npm install
-npm run dev   # http://127.0.0.1:4317
+export AGENT_API_URL=http://127.0.0.1:8787
+npm install && npm run dev   # http://127.0.0.1:4317
 ```
 
-Details: [`apps/framework-ui/README.md`](apps/framework-ui/README.md). TrueNAS Compose for the UI is out of scope for v0.
+Docs: [`docs/HTTP_CONTROL_PLANE.md`](docs/HTTP_CONTROL_PLANE.md), [`apps/framework-ui/docs/AGENT_BRIDGE.md`](apps/framework-ui/docs/AGENT_BRIDGE.md).
 
 ## CLI
 

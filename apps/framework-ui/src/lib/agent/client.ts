@@ -13,6 +13,7 @@ import {
 import type {
   ActivatePlaybookResult,
   AlpacaIntegrationStatus,
+  DataSource,
   DryRunResult,
   OnboardingState,
   PortfolioSnapshot,
@@ -306,6 +307,7 @@ export async function activatePlaybookBudget(input: {
 
 export async function startSupervisedDryRun(input?: {
   jobs?: string[];
+  force?: boolean;
 }): Promise<DryRunResult> {
   const jobs = input?.jobs?.length ? input.jobs : [...DEFAULT_JOBS];
   const live = await agentFetch<{
@@ -317,7 +319,8 @@ export async function startSupervisedDryRun(input?: {
     method: "POST",
     body: JSON.stringify({
       jobs,
-      force: false,
+      // UI may request force for idempotency bypass; agent still fail-closed.
+      force: Boolean(input?.force),
       mode: "paper_dry_run",
       // Explicit: UI must never request unpause / paper_auto here.
       trading_paused: true,
@@ -344,6 +347,177 @@ export async function startSupervisedDryRun(input?: {
 
   setLastDryRun(result);
   return result;
+}
+
+export type LiveApproval = {
+  id: string;
+  type: string;
+  symbol: string;
+  expires: string;
+  playbookId: string;
+  reason: string;
+  status: "pending" | "approved" | "rejected" | string;
+  hardBlock: "pass" | "fail";
+  source: DataSource;
+};
+
+export type LiveJobStatus = {
+  id: string;
+  name: string;
+  lastPeriodKey: string;
+  status: "ok" | "failed" | "skipped_paused" | "idle";
+  duration: string | null;
+  source: DataSource;
+};
+
+function mapJobStatus(raw: string | undefined): LiveJobStatus["status"] {
+  const s = (raw || "").toLowerCase();
+  if (s.includes("skip") || s.includes("pause")) return "skipped_paused";
+  if (s.includes("fail") || s.includes("error")) return "failed";
+  if (s.includes("ok") || s.includes("success") || s.includes("done")) return "ok";
+  if (!s) return "idle";
+  return "ok";
+}
+
+export async function listApprovals(filter: {
+  status?: string;
+} = {}): Promise<{ rows: LiveApproval[]; source: DataSource; error?: string }> {
+  const q =
+    filter.status && filter.status !== "pending"
+      ? `?status=${encodeURIComponent(filter.status)}`
+      : "?status=pending";
+  const live = await agentFetch<
+    Array<{
+      id?: string;
+      type?: string;
+      symbol?: string;
+      expires?: string;
+      playbookId?: string;
+      reason?: string;
+      status?: string;
+      hardBlock?: string;
+    }>
+  >(`/approvals${q}`);
+
+  if (!live.ok) {
+    return { rows: [], source: "mock", error: live.error };
+  }
+
+  const rows: LiveApproval[] = (Array.isArray(live.data) ? live.data : []).map(
+    (r) => ({
+      id: String(r.id ?? ""),
+      type: String(r.type ?? "exception"),
+      symbol: String(r.symbol ?? "—"),
+      expires: String(r.expires ?? ""),
+      playbookId: String(r.playbookId ?? "host-strategy"),
+      reason: String(r.reason ?? ""),
+      status: (r.status as LiveApproval["status"]) || "pending",
+      hardBlock: r.hardBlock === "fail" ? "fail" : "pass",
+      source: "live",
+    }),
+  );
+  return { rows, source: "live" };
+}
+
+export async function decideApproval(
+  id: string,
+  action: "approve" | "reject",
+): Promise<{ ok: boolean; row?: LiveApproval; error?: string; source: DataSource }> {
+  const live = await agentFetch<{
+    id?: string;
+    type?: string;
+    symbol?: string;
+    expires?: string;
+    playbookId?: string;
+    reason?: string;
+    status?: string;
+    hardBlock?: string;
+  }>(`/approvals/${encodeURIComponent(id)}/${action}`, {
+    method: "POST",
+    body: JSON.stringify({ submit: false }),
+  });
+
+  if (!live.ok) {
+    return { ok: false, error: live.error, source: "mock" };
+  }
+
+  return {
+    ok: true,
+    source: "live",
+    row: {
+      id: String(live.data.id ?? id),
+      type: String(live.data.type ?? "exception"),
+      symbol: String(live.data.symbol ?? "—"),
+      expires: String(live.data.expires ?? ""),
+      playbookId: String(live.data.playbookId ?? "host-strategy"),
+      reason: String(live.data.reason ?? ""),
+      status:
+        (live.data.status as LiveApproval["status"]) ||
+        (action === "approve" ? "approved" : "rejected"),
+      hardBlock: live.data.hardBlock === "fail" ? "fail" : "pass",
+      source: "live",
+    },
+  };
+}
+
+export async function listJobStatuses(): Promise<{
+  rows: LiveJobStatus[];
+  source: DataSource;
+  tradingPaused: boolean;
+  error?: string;
+}> {
+  const live = await agentFetch<{
+    job_keys?: Array<{
+      job_name?: string;
+      period_key?: string;
+      status?: string;
+      updated_at?: string;
+    }>;
+    trading_paused?: boolean;
+  }>("/scheduler/status");
+
+  if (!live.ok) {
+    return {
+      rows: [],
+      source: "mock",
+      tradingPaused: true,
+      error: live.error,
+    };
+  }
+
+  const byName = new Map<string, LiveJobStatus>();
+  for (const key of live.data.job_keys ?? []) {
+    const id = String(key.job_name || "job");
+    if (byName.has(id)) continue;
+    byName.set(id, {
+      id,
+      name: id,
+      lastPeriodKey: String(key.period_key || "—"),
+      status: mapJobStatus(key.status),
+      duration: null,
+      source: "live",
+    });
+  }
+
+  // Ensure the common jobs appear even if idle.
+  for (const id of ["startup", "trading_day", "monthly", "event_review"]) {
+    if (!byName.has(id)) {
+      byName.set(id, {
+        id,
+        name: id,
+        lastPeriodKey: "—",
+        status: "idle",
+        duration: null,
+        source: "live",
+      });
+    }
+  }
+
+  return {
+    rows: Array.from(byName.values()),
+    source: "live",
+    tradingPaused: live.data.trading_paused !== false,
+  };
 }
 
 export async function getOnboardingState(): Promise<OnboardingState> {
