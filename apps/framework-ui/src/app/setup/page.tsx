@@ -100,16 +100,30 @@ export default function SetupPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ cashBudgetUsd }),
         });
-        const data = (await res.json()) as {
-          error?: string;
-          activation?: { message?: string };
-        };
+        const raw = await res.text();
+        let data: { error?: string; activation?: { message?: string } } = {};
+        try {
+          data = raw ? (JSON.parse(raw) as typeof data) : {};
+        } catch {
+          setError(
+            res.ok
+              ? "Activate returned a non-JSON response."
+              : `Activate failed (HTTP ${res.status}).`,
+          );
+          return;
+        }
         if (!res.ok) {
-          setError(data.error ?? "Activate failed.");
+          setError(data.error ?? `Activate failed (HTTP ${res.status}).`);
           return;
         }
         setNotice(data.activation?.message ?? "Playbook activated.");
-        await refresh();
+        try {
+          await refresh();
+        } catch {
+          setNotice(
+            `${data.activation?.message ?? "Playbook activated."} (refresh failed — reload Setup)`,
+          );
+        }
       } catch {
         setError("Network error while activating.");
       }

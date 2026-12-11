@@ -102,6 +102,12 @@ class ControlPlaneHandler(BaseHTTPRequestHandler):
         return data
 
     def _dispatch(self) -> None:
+        # CORS preflight must succeed without Authorization (browsers omit it).
+        if self.command == "OPTIONS":
+            status, body, ctype = _json_bytes({"ok": True}, status=200)
+            self._send(status, body, ctype)
+            return
+
         if not self._auth_ok():
             status, body, ctype = _json_bytes({"error": "unauthorized"}, status=401)
             self._send(status, body, ctype)
