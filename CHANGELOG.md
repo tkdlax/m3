@@ -6,6 +6,11 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- P2 HTTP control plane for Playbook UI: `dividend-agent-api` on `127.0.0.1:8787`
+  (`src/dividend_agent/http_api/`, `compose.api.yaml` / `compose.truenas.api.yaml`,
+  `docs/HTTP_CONTROL_PLANE.md`). Setup/Approvals/Jobs use live `AGENT_API_URL` data;
+  approvals always no-submit; refuses unpause / `paper_auto`; never returns Alpaca
+  secrets. UI falls back to labeled sample adapter when the bridge is unset.
 - P1 external LLM proposal path: typed `ExternalProposal` → `proposals ingest` /
   MCP `proposals_submit` into `OrderManager` (always force dry-run); MCP
   `playbook_list` / `playbook_get_criteria` serve criteria + how-to-propose;

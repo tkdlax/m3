@@ -1,29 +1,96 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { approvals as seed } from "@/lib/mock-data";
-import type { Approval } from "@/lib/mock-data";
+
+type ApprovalRow = {
+  id: string;
+  type: string;
+  symbol: string;
+  expires: string;
+  playbookId: string;
+  reason: string;
+  status: string;
+  hardBlock: "pass" | "fail" | string;
+  source?: "live" | "mock";
+};
 
 export default function ApprovalsPage() {
-  const [rows, setRows] = useState<Approval[]>(seed);
+  const [rows, setRows] = useState<ApprovalRow[]>([]);
   const [filter, setFilter] = useState<
     "pending" | "approved" | "rejected" | "all"
   >("pending");
-  const [selected, setSelected] = useState<string | null>(
-    seed.find((a) => a.status === "pending")?.id ?? null,
-  );
+  const [selected, setSelected] = useState<string | null>(null);
+  const [source, setSource] = useState<"live" | "mock">("mock");
+  const [note, setNote] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const visible =
-    filter === "all" ? rows : rows.filter((r) => r.status === filter);
+  const load = useCallback(async (status: string) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch(
+        `/api/approvals?status=${encodeURIComponent(status)}`,
+        { cache: "no-store" },
+      );
+      const data = (await res.json()) as {
+        approvals?: ApprovalRow[];
+        source?: "live" | "mock";
+        note?: string;
+        error?: string;
+      };
+      if (!res.ok) {
+        setError(data.error ?? `Failed to load approvals (${res.status})`);
+        setRows([]);
+        return;
+      }
+      const next = data.approvals ?? [];
+      setRows(next);
+      setSource(data.source === "live" ? "live" : "mock");
+      setNote(data.note ?? null);
+      setSelected((prev) => {
+        if (prev && next.some((r) => r.id === prev)) return prev;
+        return next.find((r) => r.status === "pending")?.id ?? next[0]?.id ?? null;
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load approvals");
+      setRows([]);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load(filter);
+  }, [filter, load]);
+
+  const visible = rows;
   const detail = rows.find((r) => r.id === selected) ?? null;
 
-  function act(id: string, status: "approved" | "rejected") {
-    setRows((prev) =>
-      prev.map((r) => (r.id === id ? { ...r, status } : r)),
-    );
+  async function act(id: string, action: "approve" | "reject") {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/approvals/${encodeURIComponent(id)}/${action}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setError(data.error ?? `${action} failed`);
+        return;
+      }
+      await load(filter);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : `${action} failed`);
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -31,8 +98,26 @@ export default function ApprovalsPage() {
       <PageHeader
         kicker="Exception queue"
         title="Approvals"
-        description="Sample queue for layout. Live approve/reject is via MCP approvals_* or dividend-agent approvals CLI (--no-submit). External LLM proposals enter through proposals_submit. UI never submits paper orders."
+        description={
+          source === "live"
+            ? "Live queue from the agent control plane. Approve/reject is always --no-submit; the UI never submits paper orders."
+            : "Sample queue until AGENT_API_URL reaches the agent HTTP control plane. Live approve/reject is via that bridge or MCP/CLI (--no-submit)."
+        }
       />
+
+      <div className="pb-rise mb-4 flex flex-wrap items-center gap-3 text-xs text-[var(--pb-muted)]">
+        <Badge
+          variant="outline"
+          className={
+            source === "live"
+              ? "border-[var(--pb-ok)]/40 text-[var(--pb-ok)]"
+              : "border-[var(--pb-warn)]/40 text-[var(--pb-warn)]"
+          }
+        >
+          {source === "live" ? "live agent" : "sample adapter"}
+        </Badge>
+        {note ? <span>{note}</span> : null}
+      </div>
 
       <div className="pb-rise mb-6 flex flex-wrap gap-2">
         {(["pending", "approved", "rejected", "all"] as const).map((f) => (
@@ -48,15 +133,29 @@ export default function ApprovalsPage() {
           >
             {f}
             {f === "pending"
-              ? ` (${rows.filter((r) => r.status === "pending").length})`
+              ? ` (${rows.filter((a) => a.status === "pending").length})`
               : ""}
           </button>
         ))}
+        <Button
+          variant="outline"
+          className="ml-auto border-white/15"
+          disabled={loading || busy}
+          onClick={() => void load(filter)}
+        >
+          Refresh
+        </Button>
       </div>
+
+      {error ? (
+        <p className="mb-4 text-sm text-[var(--pb-danger)]">{error}</p>
+      ) : null}
 
       <div className="pb-rise pb-rise-delay-1 grid gap-8 lg:grid-cols-[1.1fr_0.9fr]">
         <ul className="divide-y divide-white/8 border-y border-white/8">
-          {visible.length === 0 ? (
+          {loading ? (
+            <li className="py-10 text-sm text-[var(--pb-muted)]">Loading…</li>
+          ) : visible.length === 0 ? (
             <li className="py-10 text-sm text-[var(--pb-muted)]">
               No approvals in this filter.
             </li>
@@ -82,7 +181,7 @@ export default function ApprovalsPage() {
                     </p>
                   </div>
                   <div className="flex items-center gap-2 text-xs text-[var(--pb-muted)]">
-                    <span>Expires {a.expires}</span>
+                    <span>Expires {a.expires || "—"}</span>
                     <Badge
                       variant="outline"
                       className={
@@ -126,7 +225,7 @@ export default function ApprovalsPage() {
                 </div>
               </dl>
               <p className="mt-4 text-sm leading-relaxed text-[var(--pb-muted)]">
-                Proposed action JSON · snapshot · hard-block check:{" "}
+                Proposed action · snapshot · hard-block check:{" "}
                 <span
                   className={
                     detail.hardBlock === "fail"
@@ -134,27 +233,36 @@ export default function ApprovalsPage() {
                       : "text-[var(--pb-ok)]"
                   }
                 >
-                  {detail.hardBlock.toUpperCase()}
+                  {String(detail.hardBlock).toUpperCase()}
                 </span>
               </p>
               <div className="mt-6 flex flex-wrap gap-2">
                 <Button
                   disabled={
-                    detail.status !== "pending" || detail.hardBlock === "fail"
+                    busy ||
+                    detail.status !== "pending" ||
+                    detail.hardBlock === "fail" ||
+                    source !== "live"
                   }
-                  onClick={() => act(detail.id, "approved")}
+                  onClick={() => void act(detail.id, "approve")}
                 >
                   Approve
                 </Button>
                 <Button
                   variant="outline"
                   className="border-white/15"
-                  disabled={detail.status !== "pending"}
-                  onClick={() => act(detail.id, "rejected")}
+                  disabled={busy || detail.status !== "pending" || source !== "live"}
+                  onClick={() => void act(detail.id, "reject")}
                 >
                   Reject
                 </Button>
               </div>
+              {source !== "live" ? (
+                <p className="mt-3 text-xs text-[var(--pb-warn)]">
+                  Connect AGENT_API_URL to approve/reject for real (always
+                  --no-submit).
+                </p>
+              ) : null}
               {detail.hardBlock === "fail" ? (
                 <p className="mt-3 text-xs text-[var(--pb-danger)]">
                   Hard-block FAIL cannot be overridden from the UI.

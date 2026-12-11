@@ -37,8 +37,12 @@ Expected upstream paths (JSON):
 - `GET /broker/status`
 - `POST /packs/activate`
 - `POST /jobs/run` (UI always sends `trading_paused: true`, `auto_paper_orders_enabled: false`)
+- `GET /approvals`, `POST /approvals/{id}/approve|reject` (always `--no-submit`)
+- `GET /scheduler/status`
 
-See [docs/AGENT_BRIDGE.md](./docs/AGENT_BRIDGE.md) for Mac → TrueNAS tunnel / deploy notes.
+See [docs/AGENT_BRIDGE.md](./docs/AGENT_BRIDGE.md) and repo
+[`docs/HTTP_CONTROL_PLANE.md`](../../docs/HTTP_CONTROL_PLANE.md) for TrueNAS
+Compose, SSH tunnel, Tailscale, and hosted-UI pointing notes.
 
 ## Playbooks
 
